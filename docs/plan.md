@@ -1,0 +1,120 @@
+# Implementation Plan — `iPhone Inspector`
+
+> Thin, end-to-end verifiable vertical slices. Execute **one slice at a time**, verify with real tool output, scan staged diffs for secrets, and commit after each green slice.
+
+---
+
+### Slice 0 — Repo, Safety & Toolchain Setup (`~20 min`)
+- **Goal:** Initialize safe private Git repo, `D:\mcp\venvs\iphone-inspector` Python 3.11 environment, linting/typing/testing toolchain, and attribution scaffold.
+- **Files touched:** `.gitignore` (`.env*`, `!.env.example`, `.claude/settings.local.json`, `reports/`, `*.ips`, `build/`, `dist/`, `src/iphone_inspector/web_out/`), `.env.example`, `THIRD_PARTY_NOTICES.md`, `pyproject.toml`, `src/iphone_inspector/__init__.py`, `tests/test_smoke.py`.
+- **Tasks:**
+  - [x] Run `git init` in `D:\Projects\iphone-inspector` and create `.gitignore` + `.env.example`.
+  - [x] Verify ignore rules via `git check-ignore -v .env .claude/settings.local.json reports/test.html sample.ips`.
+  - [x] Create Python `3.11` venv via `uv venv --python 3.11 D:\mcp\venvs\iphone-inspector` and install project + dev dependencies (`pymobiledevice3`, `fastapi`, `uvicorn`, `pydantic`, `jinja2`, `pywebview`, `pyinstaller`, `pytest`, `pytest-asyncio`, `ruff`, `pyright`).
+  - [x] Create `THIRD_PARTY_NOTICES.md`, `pyproject.toml`, and smoke test.
+- **Verification Check:** `ruff check src tests; pyright src tests; pytest -v` passes (`1 passed`).
+
+---
+
+### Slice 1 — Core Read-Only Protocol, Mock Scenarios & `M1` Identity / Region Scam Guard (`~30 min`)
+- **Goal:** Establish strict read-only device models/provider abstraction and deterministic region/A-number/MDM scam-guard evaluation.
+- **Files touched:** `src/iphone_inspector/core/models.py`, `src/iphone_inspector/core/provider.py`, `src/iphone_inspector/core/mock_provider.py`, `src/iphone_inspector/analyzers/region.py`, `tests/test_region.py`.
+- **Tasks:**
+  - [ ] Define Pydantic models for device identity, battery, panic logs, profiles, and findings (`PASS`, `INFO`, `CAUTION`, `AVOID`, `HARD_STOP`).
+  - [ ] Define `ReadOnlyDeviceProvider` protocol (zero write/delete/flash methods) and `MockDeviceProvider` with 3 presets (`Clean AU A3293`, `Boosted Battery + Panic`, `Cut-SIM US A3083 Scam`).
+  - [ ] Implement `analyzers/region.py` rules for `A3293`, `A3292`, `A3294`, `A3083` (`16 Pro`), `15 Pro` equivalents, `LL/A`, `CH/A`, `AE/A`/`AA/A`/`AH/A`/`AB/A`, `KH/A`, `J/A`, `IsSupervised`, plus `checkcoverage.apple.com` and TRCSL `1909` string helpers.
+  - [ ] Write unit tests covering all 4 A-numbers, region suffixes, and `IsSupervised=True`.
+- **Verification Check:** `pytest tests/test_region.py -v; pyright src tests; ruff check src tests`.
+
+---
+
+### Slice 2 — `M2` Deep Battery Forensics, Boost Plausibility & `Wh` Comparator (`~35 min`)
+- **Goal:** Compute raw battery capacity ratios, detect boost/reset anomalies, and verify USB-C Power Meter `20% -> 80%` watt-hour math.
+- **Files touched:** `src/iphone_inspector/analyzers/battery.py`, `tests/test_battery.py`.
+- **Tasks:**
+  - [ ] Implement raw `AppleSmartBattery` / `IOPMPowerSource` normalizer (`DesignCapacity`, `NominalChargeCapacity`, `AppleRawMaxCapacity`, `CycleCount`, `Voltage`, `InstantAmperage`, `Temperature`, `ManufactureDate`, `Serial`).
+  - [ ] Implement Settings % gap detector (`>= 10` percentage points) and Boost Plausibility rules (cycle/age mismatches, `ManufactureDate > FirstUseDate`).
+  - [ ] Implement `Wh` comparator (`E = DesignAh * 3.86 * 0.60 * health * (1.10..1.20)`) with `iPhone 16 Pro` (`3,582 mAh`) & `15 Pro` (`3,274 mAh`) presets.
+  - [ ] Write unit tests verifying guide reference table (`100% -> 9.1–9.9 Wh`, `80% -> 7.3–7.9 Wh`, `70% -> 6.4–7.0 Wh` within `±0.2 Wh`) and plausibility edge cases.
+- **Verification Check:** `pytest tests/test_battery.py -v; pyright src tests; ruff check src tests`.
+
+---
+
+### Slice 3 — `M3` Panic Log Pull (`erase=False` Invariant) & Hardware Fault Decoder (`~35 min`)
+- **Goal:** Pull/parse `.ips` panic & reset logs read-only and classify hardware faults using a curated signature database.
+- **Files touched:** `src/iphone_inspector/signatures/panic_signatures.json`, `src/iphone_inspector/analyzers/panic.py`, `tests/fixtures/*.ips`, `tests/test_panic.py`.
+- **Tasks:**
+  - [ ] Author `panic_signatures.json` with 12+ well-attributed signatures (`thermalmonitord`, `Missing sensor(s)`, `SMC PANIC`, `AOP PANIC`, `ANS2`/`NAND`, `SEP`, `i2c timeout`, `wlan`/`bluetoothd`, charging/audio flexes).
+  - [ ] Implement `.ips` JSON + header/panicString parser and 7/30/90-day severity scorer (`0 = Clean`, `1 = Investigate`, `2+ = Hard Stop`).
+  - [ ] Add `tests/fixtures/` anonymized sample `.ips` files and `tests/test_panic.py` verifying 8+ distinct hardware fault classifications + strict `erase=False` invariant.
+- **Verification Check:** `pytest tests/test_panic.py -v; pyright src tests; ruff check src tests`.
+
+---
+
+### Slice 4 — `M4` Security/Profile Audit + `M5` Importers & 100-Point Scoring (`~35 min`)
+- **Goal:** Audit iOS configuration profiles/STIX2 IOCs, import external 3uTools/iMazing reports, and compute the weighted 100-point buyer score.
+- **Files touched:** `src/iphone_inspector/analyzers/security.py`, `src/iphone_inspector/analyzers/importers.py`, `src/iphone_inspector/analyzers/scoring.py`, `tests/test_security.py`, `tests/test_importers.py`, `tests/test_scoring.py`.
+- **Tasks:**
+  - [ ] Implement `analyzers/security.py` to flag MDM, VPN/DNS proxies, user-installed root CAs, and optional user-supplied STIX2 IOC matches.
+  - [ ] Implement `analyzers/importers.py` for `.ips` files, 3uTools verification exports (`.txt`/`.html`/`.json`), and iMazing battery exports (`.csv`/`.json`).
+  - [ ] Implement `analyzers/scoring.py` unifying USB checks + manual 30-min checklist toggles into `0–100` score + `BUY` / `NEGOTIATE` / `WALK_AWAY`.
+  - [ ] Write full unit tests for all three modules.
+- **Verification Check:** `pytest -v; pyright src tests; ruff check src tests`.
+
+---
+
+### Slice 5 — Loopback FastAPI Server (`X-Inspector-Token`) & HTML/Print-PDF Exporter (`~35 min`)
+- **Goal:** Expose token-guarded REST + 1 Hz SSE telemetry endpoints and generate self-contained dated HTML/print-PDF reports.
+- **Files touched:** `src/iphone_inspector/api/app.py`, `src/iphone_inspector/api/routes.py`, `src/iphone_inspector/reporting/html_report.py`, `src/iphone_inspector/reporting/templates/report.html.j2`, `tests/test_api.py`, `tests/test_reporting.py`.
+- **Tasks:**
+  - [ ] Build FastAPI app enforcing `X-Inspector-Token` on all `/api/*` endpoints, with endpoints for `/api/scan`, `/api/scenarios`, `/api/telemetry/stream` (1 Hz SSE), `/api/battery/wh-check`, `/api/import`, `/api/checklist/score`, `/api/report/export`, `/api/credits`.
+  - [ ] Build standalone Jinja2 HTML report exporter (`@media print` PDF-ready) saving to gitignored `reports/`.
+  - [ ] Write API security (`401` without token, `200` with token) and report export tests.
+- **Verification Check:** `pytest tests/test_api.py tests/test_reporting.py -v; pyright src tests; ruff check src tests`.
+
+---
+
+### Slice 6 — React + TypeScript + Vite UI & Browser Verification (`~60 min`)
+- **Goal:** Build a crisp, high-craft technical English UI covering all 5 modules, live telemetry chart, offline demo mode, drag-and-drop import, checklist, and Credits modal.
+- **Files touched:** `frontend/package.json`, `frontend/vite.config.ts` (`outDir: "../src/iphone_inspector/web_out"`), `frontend/src/**`.
+- **Tasks:**
+  - [ ] Scaffold Vite React TypeScript app outputting to `src/iphone_inspector/web_out` (never `./dist`).
+  - [ ] Build calm diagnostic UI (`impeccable` polish): Device Header + Mode Switcher (USB / Demo / Import), Identity & Region Scam Guard, Battery Forensics + Live 1 Hz Chart + `Wh` Comparator, Panic Log Decoder, Security/MDM Audit, 30-Min Checklist + 100-Pt Score, Export Report, Credits modal.
+  - [ ] Verify production build and run live browser subagent + Chrome DevTools console/network/a11y inspection against `--demo` server.
+- **Verification Check:** `Push-Location frontend; npm run typecheck; npm run build; Pop-Location` + zero console errors / layout issues in live browser audit.
+
+---
+
+### Slice 7 — Live USB `pymobiledevice3` Provider & Hardware Dry-Run (`~30 min`)
+- **Goal:** Connect real async `pymobiledevice3` services behind `ReadOnlyDeviceProvider` with defensive iOS 18+ normalization.
+- **Files touched:** `src/iphone_inspector/core/usb_provider.py`, `tests/test_usb_provider.py`.
+- **Tasks:**
+  - [ ] Implement `UsbDeviceProvider` using `create_using_usbmux`, `DiagnosticsService.get_battery()`, `CrashReportsManager.pull(..., erase=False)`, and `MobileConfigService.get_profile_list()`.
+  - [ ] Write mocked async tests verifying graceful partial degradation when optional keys/services are unavailable and confirming `erase=False`.
+  - [ ] Run 1 live USB inspection dry-run when any iPhone is connected on Windows 11.
+- **Verification Check:** `pytest tests/test_usb_provider.py -v; pyright src tests; ruff check src tests`.
+
+---
+
+### Slice 8 — `PyWebView` Desktop Shell, `PyInstaller --onedir` `.exe` & Release Gate (`~35 min`)
+- **Goal:** Package the complete application into a fast `< 2 s` portable `--onedir` Windows executable and run final verification.
+- **Files touched:** `src/iphone_inspector/desktop/launcher.py`, `src/iphone_inspector/__main__.py`, `packaging/iphone_inspector.spec`, `README.md`.
+- **Tasks:**
+  - [ ] Implement `desktop/launcher.py` starting loopback FastAPI + `PyWebView` (`edgechromium`) with `webview.token` injection and `--demo` / `--smoke-test` flags.
+  - [ ] Configure `packaging/iphone_inspector.spec` (`--onedir`, bundling `web_out`, `signatures`, `templates`, `pymobiledevice3` & `webview` data/DLLs; excluding `PyQt5`, `PyQt6`, `PySide6`, `gtk`).
+  - [ ] Build `.exe` (`pyinstaller packaging/iphone_inspector.spec --noconfirm`), run `.exe --demo --smoke-test`, run full test suite, and perform secret scan + code review gate.
+- **Verification Check:** All unit/API/UI checks green, built `.exe` launches cleanly in `--demo --smoke-test` mode, `git status` clean of secrets/artifacts.
+
+---
+
+## Candidate Project Skills (Earned Only)
+*Create `.agents/skills/<name>/SKILL.md` only after the pattern repeats twice:*
+- `add-panic-signature` — Adding/verifying new `.ips` panic fixtures and signature rules.
+- `pyinstaller-exe-release` — Rebuilding Vite `web_out` + PyInstaller `--onedir` bundle + `.exe` smoke check.
+
+## Risks & Open Questions
+- **iOS 18+ Key Drift:** Validate `UsbDeviceProvider` against a real iPhone via one live dry-run before shop day (graceful fallbacks keep M1/M3/M5 working even if one key shifts).
+- **Private GitHub Repo Remote:** Ready to push only after all slices pass and you explicitly confirm creating/pushing to your private GitHub repository.
+
+## Next Up
+After approving this plan, open `D:\Projects\iphone-inspector` in a new Antigravity window/chat and run **"Start Slice 0 from docs/plan.md"** (or reply here to begin Slice 0 immediately).

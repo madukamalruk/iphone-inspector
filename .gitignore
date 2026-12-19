@@ -1,0 +1,38 @@
+# Secrets and local environment overrides (never commit .env)
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# Inspection outputs and real device dumps
+reports/
+*.ips
+*.ips.synced
+*.panic
+*.crash
+
+# Build artifacts and Vite output
+build/
+dist/
+src/iphone_inspector/web_out/
+
+# Python and tooling caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.pyright/
+.venv/
+venv/
+
+# Frontend dependencies and build cache
+frontend/node_modules/
+frontend/.vite/
+
+# OS and agent scratch files
+.DS_Store
+Thumbs.db
+.superpowers/
