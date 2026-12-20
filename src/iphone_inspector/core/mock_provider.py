@@ -23,7 +23,41 @@ class _MockScenario:
     identity: DeviceIdentity
     battery: RawBatteryTelemetry
     crash_logs: tuple[RawCrashLog, ...]
+    analytics_logs: tuple[RawCrashLog, ...]
     profiles: tuple[ConfigurationProfile, ...]
+
+
+def _build_analytics_ips_content(
+    *,
+    log_date_str: str,
+    max_cap_pct: int,
+    nominal_mah: int,
+    max_fcc_mah: int,
+    raw_max_mah: int,
+    design_mah: int,
+    cycle_count: int,
+    avg_temp_c: float = 28.5,
+    max_temp_c: float = 36.2,
+    min_temp_c: float = 21.0,
+) -> str:
+    header = {"timestamp": f"{log_date_str} 00:10:00 +0000", "bug_type": "298"}
+    entry = {
+        "message": {
+            "last_value_MaximumCapacityPercent": max_cap_pct,
+            "last_value_NominalChargeCapacity": nominal_mah,
+            "last_value_MaximumFCC": max_fcc_mah,
+            "last_value_AppleRawMaxCapacity": raw_max_mah,
+            "last_value_DesignCapacity": design_mah,
+            "last_value_CycleCount": cycle_count,
+            "last_value_AverageTemperature": avg_temp_c,
+            "last_value_MaximumTemperature": max_temp_c,
+            "last_value_MinimumTemperature": min_temp_c,
+            "last_value_DailyMaxSoc": 92,
+            "last_value_DailyMinSoc": 24,
+        },
+        "name": "com.apple.power.battery",
+    }
+    return f"{json.dumps(header)}\n{json.dumps(entry)}\n"
 
 
 def _build_ips_content(
@@ -54,6 +88,8 @@ def _build_scenarios() -> dict[str, _MockScenario]:
     recent_1 = (now - timedelta(days=3)).isoformat()
     recent_2 = (now - timedelta(days=11)).isoformat()
     older_1 = (now - timedelta(days=6)).isoformat()
+    day_1 = (now - timedelta(days=2)).strftime("%Y-%m-%d")
+    day_2 = (now - timedelta(days=1)).strftime("%Y-%m-%d")
 
     clean_au = _MockScenario(
         info=MockScenarioInfo(
@@ -102,6 +138,14 @@ def _build_scenarios() -> dict[str, _MockScenario]:
             external_connected=True,
             serial="F8Y44120001MOCKAU",
             manufacture_date=date(2024, 10, 12),
+            cell_disconnect_count=0,
+            total_operating_hours=1420.0,
+            lifetime_max_temp_c=39.4,
+            lifetime_min_temp_c=16.2,
+            lifetime_max_voltage_mv=4495,
+            lifetime_min_voltage_mv=3180,
+            adapter_watts=20.0,
+            gas_gauge_firmware="0x0b10",
             raw_source={
                 "DesignCapacity": 3582,
                 "NominalChargeCapacity": 3367,
@@ -111,10 +155,41 @@ def _build_scenarios() -> dict[str, _MockScenario]:
                 "Voltage": 4180,
                 "InstantAmperage": 1450,
                 "Temperature": 2940,
+                "BatteryCellDisconnectCount": 0,
             },
             captured_at=now,
         ),
         crash_logs=(),
+        analytics_logs=(
+            RawCrashLog(
+                filename=f"Analytics-{day_1}-000501.ips.ca.synced",
+                timestamp=now - timedelta(days=2),
+                source="mock",
+                content=_build_analytics_ips_content(
+                    log_date_str=day_1,
+                    max_cap_pct=94,
+                    nominal_mah=3372,
+                    max_fcc_mah=3385,
+                    raw_max_mah=3382,
+                    design_mah=3582,
+                    cycle_count=117,
+                ),
+            ),
+            RawCrashLog(
+                filename=f"Analytics-{day_2}-000501.ips.ca.synced",
+                timestamp=now - timedelta(days=1),
+                source="mock",
+                content=_build_analytics_ips_content(
+                    log_date_str=day_2,
+                    max_cap_pct=94,
+                    nominal_mah=3367,
+                    max_fcc_mah=3380,
+                    raw_max_mah=3380,
+                    design_mah=3582,
+                    cycle_count=118,
+                ),
+            ),
+        ),
         profiles=(),
     )
 
@@ -165,6 +240,14 @@ def _build_scenarios() -> dict[str, _MockScenario]:
             external_connected=True,
             serial="F8Y45080002MOCKSG",
             manufacture_date=date(2025, 2, 20),
+            cell_disconnect_count=3,
+            total_operating_hours=4180.0,
+            lifetime_max_temp_c=45.8,
+            lifetime_min_temp_c=14.1,
+            lifetime_max_voltage_mv=4512,
+            lifetime_min_voltage_mv=2990,
+            adapter_watts=18.0,
+            gas_gauge_firmware="0x0b04",
             raw_source={
                 "DesignCapacity": 3582,
                 "NominalChargeCapacity": 2790,
@@ -174,6 +257,7 @@ def _build_scenarios() -> dict[str, _MockScenario]:
                 "Voltage": 3890,
                 "InstantAmperage": 620,
                 "Temperature": 3380,
+                "BatteryCellDisconnectCount": 3,
             },
             captured_at=now,
         ),
@@ -207,6 +291,40 @@ def _build_scenarios() -> dict[str, _MockScenario]:
                         "panic(cpu 2 caller 0xfffffff01e5f6a7b): SMC PANIC - ASSERT: "
                         "i2c0 power rail timeout during charging telemetry poll"
                     ),
+                ),
+            ),
+        ),
+        analytics_logs=(
+            RawCrashLog(
+                filename=f"Analytics-{day_1}-000501.ips.ca.synced",
+                timestamp=now - timedelta(days=2),
+                source="mock",
+                content=_build_analytics_ips_content(
+                    log_date_str=day_1,
+                    max_cap_pct=79,
+                    nominal_mah=2815,
+                    max_fcc_mah=2820,
+                    raw_max_mah=2822,
+                    design_mah=3582,
+                    cycle_count=580,
+                    avg_temp_c=32.4,
+                    max_temp_c=44.0,
+                ),
+            ),
+            RawCrashLog(
+                filename=f"Analytics-{day_2}-000501.ips.ca.synced",
+                timestamp=now - timedelta(days=1),
+                source="mock",
+                content=_build_analytics_ips_content(
+                    log_date_str=day_2,
+                    max_cap_pct=99,
+                    nominal_mah=2790,
+                    max_fcc_mah=2800,
+                    raw_max_mah=2810,
+                    design_mah=3582,
+                    cycle_count=540,
+                    avg_temp_c=33.1,
+                    max_temp_c=45.2,
                 ),
             ),
         ),
@@ -260,6 +378,14 @@ def _build_scenarios() -> dict[str, _MockScenario]:
             external_connected=True,
             serial="F8Y44390003MOCKUS",
             manufacture_date=date(2024, 9, 1),
+            cell_disconnect_count=2,
+            total_operating_hours=3150.0,
+            lifetime_max_temp_c=42.1,
+            lifetime_min_temp_c=15.0,
+            lifetime_max_voltage_mv=4498,
+            lifetime_min_voltage_mv=3110,
+            adapter_watts=20.0,
+            gas_gauge_firmware="0x0b08",
             raw_source={
                 "DesignCapacity": 3582,
                 "NominalChargeCapacity": 3546,
@@ -269,6 +395,7 @@ def _build_scenarios() -> dict[str, _MockScenario]:
                 "Voltage": 4020,
                 "InstantAmperage": 980,
                 "Temperature": 3110,
+                "BatteryCellDisconnectCount": 2,
             },
             captured_at=now,
         ),
@@ -286,6 +413,22 @@ def _build_scenarios() -> dict[str, _MockScenario]:
                         "panic(cpu 1 caller 0xfffffff011223344): AOP PANIC - "
                         "sensor hub communication timeout on SPI bus"
                     ),
+                ),
+            ),
+        ),
+        analytics_logs=(
+            RawCrashLog(
+                filename=f"Analytics-{day_2}-000501.ips.ca.synced",
+                timestamp=now - timedelta(days=1),
+                source="mock",
+                content=_build_analytics_ips_content(
+                    log_date_str=day_2,
+                    max_cap_pct=99,
+                    nominal_mah=3546,
+                    max_fcc_mah=3560,
+                    raw_max_mah=3560,
+                    design_mah=3582,
+                    cycle_count=435,
                 ),
             ),
         ),
@@ -366,6 +509,7 @@ class MockDeviceProvider:
             identity=scenario.identity,
             battery=scenario.battery,
             crash_logs=list(scenario.crash_logs),
+            analytics_logs=list(scenario.analytics_logs),
             profiles=list(scenario.profiles),
             warnings=[],
         )

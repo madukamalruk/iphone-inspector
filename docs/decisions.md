@@ -34,3 +34,10 @@
 - **Decision:** Stream 1 Hz USB battery telemetry over a single persistent `lockdown` + `DiagnosticsService` session with rolling `detect_frozen_telemetry()` evaluation; check `Apple Mobile Device Service` state via `psutil.win_service_get`; and confine `/api/report/open` strictly to `.html` files inside `reports_dir.resolve()` without shell interpolation.
 - **Rationale:** Eliminates per-second USB TLS handshakes, surfaces frozen-charging sensor traps live, gives immediate USB driver readiness feedback, and preserves WebView2 local report open/reveal safety.
 - **Alternatives Considered:** Per-tick TLS reconnection (causes USB latency and drops); `subprocess` shell commands (rejected for command-injection and traversal safety).
+
+## ADR-006 — No-Meter Battery Forensics via Analytics Logs, LifetimeData & Live Coulomb Counting
+- **Date:** 2026-12-20
+- **Status:** Accepted
+- **Decision:** Prioritize laptop-only battery verification using read-only `Analytics-*.ips*` battery logs, `BatteryData.LifetimeData` / `BatteryCellDisconnectCount` inspection, and live 1 Hz USB coulomb/energy integration (`∫ I(t) dt`, `∫ V(t)·I(t) dt`), while keeping external USB-C hardware power-meter `Wh` entry as a collapsible optional tool.
+- **Rationale:** Buyers inspecting phones in shops without a physical USB-C inline watt-hour meter still need independent multi-signal verification against BMS boosting using hardware/OS telemetry already present on the iPhone and laptop USB connection.
+- **Alternatives Considered:** Requiring an external USB-C power meter (impractical when buyer lacks hardware); relying solely on iOS Settings % (easily fooled by BMS resets).

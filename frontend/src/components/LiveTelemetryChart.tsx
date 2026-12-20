@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Activity, AlertTriangle, Pause, Play, RotateCw } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Activity, AlertTriangle, Pause, Play, RotateCcw, RotateCw, Timer } from "lucide-react";
 import { openTelemetryStream } from "../api";
 import type { TelemetrySample } from "../types";
 
@@ -7,15 +7,68 @@ interface Props {
   mode: "usb" | "demo";
   scenarioId: string;
   udid?: string;
+  designCapacityMah?: number | null;
 }
+
+interface ChargeTestState {
+  running: boolean;
+  startMs: number | null;
+  lastSampleMs: number | null;
+  elapsedSec: number;
+  startSocPct: number | null;
+  currentSocPct: number | null;
+  accumulatedMah: number;
+  accumulatedWh: number;
+  peakTempC: number | null;
+  powerSumW: number;
+  powerSamples: number;
+  sampleCount: number;
+}
+
+const INITIAL_CHARGE_TEST: ChargeTestState = {
+  running: false,
+  startMs: null,
+  lastSampleMs: null,
+  elapsedSec: 0,
+  startSocPct: null,
+  currentSocPct: null,
+  accumulatedMah: 0,
+  accumulatedWh: 0,
+  peakTempC: null,
+  powerSumW: 0,
+  powerSamples: 0,
+  sampleCount: 0,
+};
 
 const MAX_POINTS = 30;
 
-export function LiveTelemetryChart({ mode, scenarioId, udid }: Props) {
+function formatElapsed(totalSec: number): string {
+  const mins = Math.floor(totalSec / 60);
+  const secs = Math.floor(totalSec % 60);
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+export function LiveTelemetryChart({
+  mode,
+  scenarioId,
+  udid,
+  designCapacityMah,
+}: Props) {
   const [streaming, setStreaming] = useState(true);
   const [retrySeq, setRetrySeq] = useState(0);
   const [samples, setSamples] = useState<TelemetrySample[]>([]);
   const [streamError, setStreamError] = useState<string | null>(null);
+  const [chargeTest, setChargeTest] = useState<ChargeTestState>(INITIAL_CHARGE_TEST);
+  const chargeRunningRef = useRef(false);
+
+  useEffect(() => {
+    chargeRunningRef.current = chargeTest.running;
+  }, [chargeTest.running]);
+
+  useEffect(() => {
+    setChargeTest(INITIAL_CHARGE_TEST);
+    chargeRunningRef.current = false;
+  }, [mode, scenarioId, udid]);
 
   useEffect(() => {
     setSamples([]);
@@ -38,6 +91,48 @@ export function LiveTelemetryChart({ mode, scenarioId, udid }: Props) {
         errorCount = 0;
         setSamples((prev) => [...prev.slice(-(MAX_POINTS - 1)), parsed]);
         setStreamError(null);
+
+        if (chargeRunningRef.current) {
+          const parsedMs = Date.parse(parsed.captured_at);
+          const nowMs = Number.isNaN(parsedMs) ? Date.now() : parsedMs;
+          setChargeTest((prev) => {
+            if (!prev.running) {
+              return prev;
+            }
+            const startMs = prev.startMs ?? nowMs;
+            const dtSec =
+              prev.lastSampleMs !== null
+                ? Math.max(0.2, Math.min(10.0, (nowMs - prev.lastSampleMs) / 1000))
+                : 0;
+            const dtHours = dtSec / 3600;
+            const chargeMa = Math.max(0, parsed.instant_amperage_ma ?? 0);
+            const voltageV = Math.max(0, (parsed.voltage_mv ?? 0) / 1000);
+            const chargeWatts = voltageV * (chargeMa / 1000);
+            const deltaMah = chargeMa * dtHours;
+            const deltaWh = chargeWatts * dtHours;
+            const nextPeakTemp =
+              parsed.temperature_c != null
+                ? prev.peakTempC != null
+                  ? Math.max(prev.peakTempC, parsed.temperature_c)
+                  : parsed.temperature_c
+                : prev.peakTempC;
+
+            return {
+              ...prev,
+              startMs,
+              lastSampleMs: nowMs,
+              elapsedSec: Math.max(prev.elapsedSec, Math.round((nowMs - startMs) / 1000)),
+              startSocPct: prev.startSocPct ?? parsed.state_of_charge_pct,
+              currentSocPct: parsed.state_of_charge_pct ?? prev.currentSocPct,
+              accumulatedMah: prev.accumulatedMah + deltaMah,
+              accumulatedWh: prev.accumulatedWh + deltaWh,
+              peakTempC: nextPeakTemp,
+              powerSumW: prev.powerSumW + (parsed.power_w ?? chargeWatts),
+              powerSamples: prev.powerSamples + 1,
+              sampleCount: prev.sampleCount + 1,
+            };
+          });
+        }
       } catch {
         // ignore malformed tick
       }
@@ -97,8 +192,7 @@ export function LiveTelemetryChart({ mode, scenarioId, udid }: Props) {
     return values
       .map((val, idx) => {
         const x = padX + (idx / Math.max(1, values.length - 1)) * (width - padX * 2);
-        const y =
-          height - padY - ((val - minVal) / span) * (height - padY * 2);
+        const y = height - padY - ((val - minVal) / span) * (height - padY * 2);
         return `${idx === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`;
       })
       .join(" ");
@@ -108,6 +202,45 @@ export function LiveTelemetryChart({ mode, scenarioId, udid }: Props) {
   const vMax = voltages.length ? Math.max(...voltages) + 20 : 4300;
   const cMin = currents.length ? Math.min(...currents) - 100 : -500;
   const cMax = currents.length ? Math.max(...currents) + 100 : 2000;
+
+  const deltaSocPct =
+    chargeTest.startSocPct != null && chargeTest.currentSocPct != null
+      ? chargeTest.currentSocPct - chargeTest.startSocPct
+      : null;
+  const estimatedPackMah =
+    deltaSocPct != null && deltaSocPct >= 3 && chargeTest.accumulatedMah > 0
+      ? chargeTest.accumulatedMah / (deltaSocPct / 100)
+      : null;
+  const projectedHealthPct =
+    estimatedPackMah != null && designCapacityMah && designCapacityMah > 0
+      ? Math.min(120, Math.round((estimatedPackMah / designCapacityMah) * 1000) / 10)
+      : null;
+  const avgWatts =
+    chargeTest.powerSamples > 0 ? chargeTest.powerSumW / chargeTest.powerSamples : null;
+
+  const handleStartChargeTest = () => {
+    if (!streaming) {
+      setStreamError(null);
+      setRetrySeq((seq) => seq + 1);
+      setStreaming(true);
+    }
+    const anchorMs = latest ? Date.parse(latest.captured_at) : Date.now();
+    const validMs = Number.isNaN(anchorMs) ? Date.now() : anchorMs;
+    setChargeTest({
+      running: true,
+      startMs: validMs,
+      lastSampleMs: latest ? validMs : null,
+      elapsedSec: 0,
+      startSocPct: latest?.state_of_charge_pct ?? null,
+      currentSocPct: latest?.state_of_charge_pct ?? null,
+      accumulatedMah: 0,
+      accumulatedWh: 0,
+      peakTempC: latest?.temperature_c ?? null,
+      powerSumW: 0,
+      powerSamples: 0,
+      sampleCount: 0,
+    });
+  };
 
   return (
     <div className="panel">
@@ -200,7 +333,14 @@ export function LiveTelemetryChart({ mode, scenarioId, udid }: Props) {
           display: "block",
         }}
       >
-        <line x1={padX} y1={height / 2} x2={width - padX} y2={height / 2} stroke="#e2e8f0" strokeDasharray="4 4" />
+        <line
+          x1={padX}
+          y1={height / 2}
+          x2={width - padX}
+          y2={height / 2}
+          stroke="#e2e8f0"
+          strokeDasharray="4 4"
+        />
         {voltages.length >= 2 && (
           <path
             d={buildPath(voltages, vMin, vMax)}
@@ -222,6 +362,86 @@ export function LiveTelemetryChart({ mode, scenarioId, udid }: Props) {
         <span>Blue: Voltage (mV)</span>
         <span>Green: Instant Current (mA)</span>
         <span className="tabular">Samples buffered: {samples.length}</span>
+      </div>
+
+      <div style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--border)" }}>
+        <div className="panel-header" style={{ marginBottom: 6 }}>
+          <h4 className="panel-title" style={{ fontSize: 14 }}>
+            <Timer size={15} /> Laptop-Only Timed USB Charge Test (Coulomb Counter)
+          </h4>
+          <div className="toolbar-controls">
+            {!chargeTest.running ? (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={handleStartChargeTest}
+              >
+                <Play size={13} /> Start Charge Test
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setChargeTest((prev) => ({ ...prev, running: false }))}
+              >
+                <Pause size={13} /> Stop
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setChargeTest(INITIAL_CHARGE_TEST)}
+            >
+              <RotateCcw size={13} /> Reset
+            </button>
+          </div>
+        </div>
+        <div className="brand-sub">
+          Integrates live pack current (∫ I(t) dt) and energy (∫ V·I dt) from the laptop USB
+          link — no external watt-hour hardware meter required. Run until ΔSoC &gt;= 3% to project
+          pack health.
+        </div>
+
+        {(chargeTest.running || chargeTest.sampleCount > 0 || chargeTest.startMs !== null) && (
+          <div className="charge-test-bar">
+            <div className="charge-metric">
+              <span className="charge-metric-label">Elapsed / Samples</span>
+              <span className="charge-metric-val tabular mono">
+                {formatElapsed(chargeTest.elapsedSec)} ({chargeTest.sampleCount})
+              </span>
+            </div>
+            <div className="charge-metric">
+              <span className="charge-metric-label">SoC Window</span>
+              <span className="charge-metric-val tabular mono">
+                {chargeTest.startSocPct ?? "—"}% -&gt; {chargeTest.currentSocPct ?? "—"}%
+                {deltaSocPct != null ? ` (${deltaSocPct >= 0 ? "+" : ""}${deltaSocPct}%)` : ""}
+              </span>
+            </div>
+            <div className="charge-metric">
+              <span className="charge-metric-label">Integrated Intake</span>
+              <span className="charge-metric-val tabular mono">
+                {chargeTest.accumulatedMah.toFixed(1)} mAh · {chargeTest.accumulatedWh.toFixed(3)} Wh
+              </span>
+            </div>
+            <div className="charge-metric">
+              <span className="charge-metric-label">Avg Power / Peak Temp</span>
+              <span className="charge-metric-val tabular mono">
+                {avgWatts != null ? `${avgWatts.toFixed(2)} W` : "—"} /{" "}
+                {chargeTest.peakTempC != null ? `${chargeTest.peakTempC.toFixed(1)} °C` : "—"}
+              </span>
+            </div>
+            <div className="charge-metric">
+              <span className="charge-metric-label">Projected Health</span>
+              <span className="charge-metric-val tabular mono">
+                {projectedHealthPct != null
+                  ? `~${projectedHealthPct.toFixed(1)}% (${Math.round(estimatedPackMah!)} mAh)`
+                  : deltaSocPct != null && deltaSocPct < 3
+                    ? "Needs ΔSoC >= 3%"
+                    : "Measuring..."}
+              </span>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

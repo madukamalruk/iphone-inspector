@@ -7,6 +7,7 @@ import type {
   ReportExportResponse,
   ScanResponse,
   ScenariosResponse,
+  SessionComparisonEntry,
   WhCheckResponse,
 } from "./types";
 
@@ -140,6 +141,16 @@ export function openSavedReport(
 
 export function fetchCredits(): Promise<CreditsResponse> {
   return apiFetch<CreditsResponse>("/api/credits");
+}
+
+export function fetchHistory(): Promise<{ entries: SessionComparisonEntry[] }> {
+  return apiFetch<{ entries: SessionComparisonEntry[] }>("/api/history");
+}
+
+export function clearHistory(): Promise<{ entries: SessionComparisonEntry[] }> {
+  return apiFetch<{ entries: SessionComparisonEntry[] }>("/api/history", {
+    method: "DELETE",
+  });
 }
 
 export function openTelemetryStream(params: {

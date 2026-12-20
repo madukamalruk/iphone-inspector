@@ -11,6 +11,10 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from iphone_inspector.analyzers.analytics_battery import (
+    analyze_analytics_battery_logs,
+    is_analytics_battery_content,
+)
 from iphone_inspector.analyzers.panic import analyze_crash_logs
 from iphone_inspector.core.models import (
     DeviceSnapshot,
@@ -43,6 +47,7 @@ class ImportedVerificationReport(BaseModel):
     filename: str
     source_format: Literal[
         "ips",
+        "analytics_ips",
         "3utools_txt",
         "3utools_html",
         "3utools_json",
@@ -463,8 +468,20 @@ def import_external_file(filename: str, content: str) -> ImportedVerificationRep
         raise ValueError(f"Imported file '{filename}' exceeds 10 MB size limit")
 
     lowered = filename.lower().strip()
-    if lowered.endswith((".ips", ".ips.synced", ".panic")):
+    if lowered.endswith((".ips", ".ips.synced", ".ips.ca.synced", ".panic")):
         raw_log = RawCrashLog(filename=filename, content=content, source="import")
+        if is_analytics_battery_content(filename, content):
+            analytics = analyze_analytics_battery_logs([raw_log])
+            latest = analytics.latest
+            return ImportedVerificationReport(
+                filename=filename,
+                source_format="analytics_ips",
+                overall_severity=analytics.overall_severity,
+                battery_health_pct=latest.max_capacity_pct if latest else None,
+                cycle_count=latest.cycle_count if latest else None,
+                crash_logs=[raw_log],
+                findings=analytics.findings,
+            )
         panic_assessment = analyze_crash_logs([raw_log])
         return ImportedVerificationReport(
             filename=filename,

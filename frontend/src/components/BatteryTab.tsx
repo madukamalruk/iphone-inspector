@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { BatteryCharging, Calculator } from "lucide-react";
+import { Activity, BatteryCharging, Calculator, ChevronDown, RefreshCw } from "lucide-react";
 import { runWhCheck } from "../api";
 import type {
+  AnalyticsBatteryAssessment,
   BatteryAssessment,
   BatteryPreset,
   BuyerScoreResult,
@@ -18,6 +19,11 @@ interface Props {
   productType: string;
   battery: BatteryAssessment | null;
   rawBattery: RawBatteryTelemetry | null;
+  analyticsBattery?: AnalyticsBatteryAssessment | null;
+  settingsHealthInput: string;
+  documentedReplacement: boolean;
+  applyingContext: boolean;
+  onApplyBatteryContext: (healthPctText: string, documentedReplacement: boolean) => Promise<void>;
   presets: Record<string, BatteryPreset>;
   whCheck: WhCheckResult | null;
   onWhCheckResult: (res: WhCheckResult, updatedScore: BuyerScoreResult | null) => void;
@@ -32,6 +38,11 @@ export function BatteryTab({
   productType,
   battery,
   rawBattery,
+  analyticsBattery,
+  settingsHealthInput,
+  documentedReplacement,
+  applyingContext,
+  onApplyBatteryContext,
   presets,
   whCheck,
   onWhCheckResult,
@@ -47,6 +58,8 @@ export function BatteryTab({
     return Object.keys(presets)[0] ?? "iPhone17,1";
   };
 
+  const [localSettingsHealth, setLocalSettingsHealth] = useState(settingsHealthInput);
+  const [localReceipt, setLocalReceipt] = useState(documentedReplacement);
   const [selectedPreset, setSelectedPreset] = useState(resolveInitialPreset);
   const [claimedHealth, setClaimedHealth] = useState(
     String(
@@ -60,6 +73,14 @@ export function BatteryTab({
   const [measuredWh, setMeasuredWh] = useState("9.0");
   const [submitting, setSubmitting] = useState(false);
   const [whError, setWhError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLocalSettingsHealth(settingsHealthInput);
+  }, [settingsHealthInput]);
+
+  useEffect(() => {
+    setLocalReceipt(documentedReplacement);
+  }, [documentedReplacement]);
 
   useEffect(() => {
     if (presets[productType]) {
@@ -103,15 +124,80 @@ export function BatteryTab({
     }
   };
 
+  const handleApplyContext = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await onApplyBatteryContext(localSettingsHealth, localReceipt);
+  };
+
+  const opHours = battery?.total_operating_hours ?? rawBattery?.total_operating_hours ?? null;
+  const opDays = opHours != null ? Math.round((opHours / 24) * 10) / 10 : null;
+  const disconnectCount =
+    battery?.cell_disconnect_count ?? rawBattery?.cell_disconnect_count ?? null;
+  const lifeMinT = battery?.lifetime_min_temp_c ?? rawBattery?.lifetime_min_temp_c ?? null;
+  const lifeMaxT = battery?.lifetime_max_temp_c ?? rawBattery?.lifetime_max_temp_c ?? null;
+  const lifeMinV = battery?.lifetime_min_voltage_mv ?? rawBattery?.lifetime_min_voltage_mv ?? null;
+  const lifeMaxV = battery?.lifetime_max_voltage_mv ?? rawBattery?.lifetime_max_voltage_mv ?? null;
+  const adapterW = battery?.adapter_watts ?? rawBattery?.adapter_watts ?? null;
+  const gasGauge = battery?.gas_gauge_firmware ?? rawBattery?.gas_gauge_firmware ?? "";
+
   return (
     <>
       <div className="panel">
         <div className="panel-header">
           <h2 className="panel-title">
-            <BatteryCharging size={16} /> M2 Deep Battery Forensics
+            <BatteryCharging size={16} /> M2 Deep Battery &amp; BMS Forensics
           </h2>
           {battery && <SeverityBadge severity={battery.overall_severity} />}
         </div>
+
+        <form
+          onSubmit={(e) => void handleApplyContext(e)}
+          className="action-strip"
+          style={{ marginBottom: 14, background: "var(--surface-alt)" }}
+        >
+          <div className="action-strip-group">
+            <label
+              className="device-meta"
+              style={{ gap: 6 }}
+              title="Enter the Maximum Capacity % shown in iPhone Settings -> Battery -> Battery Health & Charging"
+            >
+              <span>iOS Settings Battery Health %:</span>
+              <input
+                type="number"
+                min="1"
+                max="100"
+                placeholder={
+                  battery?.settings_health_source === "analytics" &&
+                  battery.settings_health_pct != null
+                    ? `${battery.settings_health_pct} (Analytics)`
+                    : "e.g. 94"
+                }
+                aria-label="Settings Battery Health Percent"
+                className="text-input tabular"
+                style={{ width: 120 }}
+                value={localSettingsHealth}
+                onChange={(e) => setLocalSettingsHealth(e.target.value)}
+              />
+            </label>
+
+            <label className="device-meta" style={{ gap: 5, cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={localReceipt}
+                onChange={(e) => setLocalReceipt(e.target.checked)}
+              />
+              <span>Verified Apple Battery Receipt</span>
+            </label>
+
+            {battery?.settings_health_source === "analytics" && (
+              <span className="badge badge-INFO">Auto-filled from Analytics</span>
+            )}
+          </div>
+
+          <button type="submit" className="btn btn-primary btn-sm" disabled={applyingContext}>
+            <RefreshCw size={13} /> {applyingContext ? "Updating..." : "Apply & Re-Scan"}
+          </button>
+        </form>
 
         {battery ? (
           <>
@@ -142,9 +228,16 @@ export function BatteryTab({
                 </span>
               </div>
               <div className="kv-row">
-                <span className="kv-label">Settings Claim / Gap</span>
+                <span className="kv-label">
+                  {battery.settings_health_source === "analytics"
+                    ? "Analytics Health / Gap"
+                    : "Settings Claim / Gap"}
+                </span>
                 <span className="kv-value tabular mono">
-                  {battery.settings_health_pct ?? "N/A"}% (
+                  {battery.settings_health_pct != null
+                    ? `${battery.settings_health_pct}%`
+                    : "N/A"}{" "}
+                  (
                   {battery.settings_gap_pct != null
                     ? `${battery.settings_gap_pct >= 0 ? "+" : ""}${battery.settings_gap_pct} pp`
                     : "Enter Settings %"}
@@ -160,6 +253,40 @@ export function BatteryTab({
               <div className="kv-row">
                 <span className="kv-label">Battery Serial</span>
                 <span className="kv-value mono">{rawBattery?.serial || "N/A"}</span>
+              </div>
+              <div className="kv-row">
+                <span className="kv-label">Cell Disconnects</span>
+                <span className="kv-value tabular mono">
+                  {disconnectCount != null ? disconnectCount : "N/A"}
+                </span>
+              </div>
+              <div className="kv-row">
+                <span className="kv-label">Total Operating Time</span>
+                <span className="kv-value tabular mono">
+                  {opHours != null ? `${Math.round(opHours)} h (~${opDays} d)` : "N/A"}
+                </span>
+              </div>
+              <div className="kv-row">
+                <span className="kv-label">Lifetime Temp Range</span>
+                <span className="kv-value tabular mono">
+                  {lifeMinT != null && lifeMaxT != null
+                    ? `${lifeMinT.toFixed(1)} to ${lifeMaxT.toFixed(1)} °C`
+                    : "N/A"}
+                </span>
+              </div>
+              <div className="kv-row">
+                <span className="kv-label">Lifetime Pack Voltage</span>
+                <span className="kv-value tabular mono">
+                  {lifeMinV != null && lifeMaxV != null
+                    ? `${lifeMinV} – ${lifeMaxV} mV`
+                    : "N/A"}
+                </span>
+              </div>
+              <div className="kv-row">
+                <span className="kv-label">Charger Watts &amp; Gauge FW</span>
+                <span className="kv-value mono">
+                  {adapterW != null ? `${adapterW} W` : "—"} · {gasGauge || "N/A"}
+                </span>
               </div>
             </div>
 
@@ -194,141 +321,240 @@ export function BatteryTab({
         )}
       </div>
 
-      <LiveTelemetryChart mode={mode} scenarioId={scenarioId} udid={udid} />
-
       <div className="panel">
         <div className="panel-header">
           <h3 className="panel-title">
-            <Calculator size={16} /> USB-C Power Meter Wh Comparator
+            <Activity size={16} /> Analytics Battery Cross-Check ({analyticsBattery?.log_count ?? 0}{" "}
+            log(s))
           </h3>
-          {whCheck?.finding && <SeverityBadge severity={whCheck.finding.severity} />}
+          {analyticsBattery && <SeverityBadge severity={analyticsBattery.overall_severity} />}
         </div>
 
-        <form onSubmit={(e) => void handleSubmit(e)}>
-          <div className="form-grid">
-            <div className="field">
-              <label htmlFor="wh-preset">Device Preset</label>
-              <select
-                id="wh-preset"
-                className="select-input"
-                value={selectedPreset}
-                onChange={(e) => setSelectedPreset(e.target.value)}
-              >
-                {deviceDesignMah && deviceDesignMah > 0 && (
-                  <option value={DEVICE_CUSTOM_PRESET}>
-                    Connected Device ({deviceDesignMah} mAh)
-                  </option>
-                )}
-                {Object.values(presets).map((preset) => (
-                  <option key={preset.product_type} value={preset.product_type}>
-                    {preset.marketing_name} ({preset.design_capacity_mah} mAh)
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="field">
-              <label htmlFor="wh-claimed">Claimed Settings %</label>
-              <input
-                id="wh-claimed"
-                type="number"
-                step="0.5"
-                min="1"
-                max="120"
-                className="text-input tabular"
-                value={claimedHealth}
-                onChange={(e) => setClaimedHealth(e.target.value)}
-              />
-            </div>
-
-            <div className="field">
-              <label htmlFor="wh-start">Start SoC %</label>
-              <input
-                id="wh-start"
-                type="number"
-                min="0"
-                max="99"
-                className="text-input tabular"
-                value={startSoc}
-                onChange={(e) => setStartSoc(e.target.value)}
-              />
-            </div>
-
-            <div className="field">
-              <label htmlFor="wh-end">End SoC %</label>
-              <input
-                id="wh-end"
-                type="number"
-                min="1"
-                max="100"
-                className="text-input tabular"
-                value={endSoc}
-                onChange={(e) => setEndSoc(e.target.value)}
-              />
-            </div>
-
-            <div className="field">
-              <label htmlFor="wh-measured">Measured Meter Wh</label>
-              <input
-                id="wh-measured"
-                type="number"
-                step="0.05"
-                min="0.1"
-                className="text-input tabular"
-                value={measuredWh}
-                onChange={(e) => setMeasuredWh(e.target.value)}
-              />
-            </div>
-
-            <button type="submit" className="btn btn-primary" disabled={submitting}>
-              {submitting ? "Calculating..." : "Verify Wh Intake"}
-            </button>
+        {!analyticsBattery || analyticsBattery.log_count === 0 ? (
+          <div className="banner banner-info">
+            No Analytics-*.ips battery telemetry found on this device. Enable iPhone Settings -&gt;
+            Privacy &amp; Security -&gt; Analytics &amp; Improvements -&gt; Share iPhone Analytics or
+            drop an Analytics-*.ips file in M5 Checklist &amp; Import to cross-check multi-day
+            MaximumCapacityPct and CycleCount.
           </div>
-        </form>
-
-        {whError && (
-          <div className="banner banner-error" style={{ marginTop: 12 }}>
-            {whError}
-          </div>
-        )}
-
-        {whCheck && (
-          <div style={{ marginTop: 14 }}>
-            <div className="kv-grid">
-              <div className="kv-row">
-                <span className="kv-label">Expected Energy Window</span>
-                <span className="kv-value tabular mono">
-                  {whCheck.expected_min_wh.toFixed(2)} – {whCheck.expected_max_wh.toFixed(2)} Wh
-                </span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-label">Estimated True Health</span>
-                <span className="kv-value tabular mono">
-                  {whCheck.estimated_health_mid_pct != null
-                    ? `~${whCheck.estimated_health_mid_pct.toFixed(1)}% (${whCheck.estimated_health_min_pct}–${whCheck.estimated_health_max_pct}%)`
-                    : "Enter Measured Wh"}
-                </span>
-              </div>
+        ) : (
+          <>
+            <div className="table-wrap" style={{ marginBottom: 12 }}>
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Date / Log</th>
+                    <th>Max Capacity</th>
+                    <th>Nominal / Raw Max</th>
+                    <th>Cycles</th>
+                    <th>Daily SoC</th>
+                    <th>Avg / Max Temp</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {analyticsBattery.history.map((snap) => (
+                    <tr key={snap.filename}>
+                      <td className="mono">
+                        <strong>{snap.log_date ?? "—"}</strong>
+                        <div className="brand-sub">{snap.filename}</div>
+                      </td>
+                      <td className="tabular mono">
+                        {snap.max_capacity_pct != null ? `${snap.max_capacity_pct}%` : "N/A"}
+                      </td>
+                      <td className="tabular mono">
+                        {snap.nominal_charge_capacity_mah ?? "N/A"} /{" "}
+                        {snap.apple_raw_max_capacity_mah ?? "N/A"} mAh
+                      </td>
+                      <td className="tabular mono">{snap.cycle_count ?? "N/A"}</td>
+                      <td className="tabular mono">
+                        {snap.daily_min_soc != null && snap.daily_max_soc != null
+                          ? `${snap.daily_min_soc}%–${snap.daily_max_soc}%`
+                          : "—"}
+                      </td>
+                      <td className="tabular mono">
+                        {snap.avg_temp_c != null ? `${snap.avg_temp_c.toFixed(1)} °C` : "—"} /{" "}
+                        {snap.max_temp_c != null ? `${snap.max_temp_c.toFixed(1)} °C` : "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-            {whCheck.finding && (
-              <div
-                className={`banner ${
-                  whCheck.finding.severity === "AVOID" ? "banner-hard-stop" : "banner-info"
-                }`}
-                style={{ marginTop: 10 }}
-              >
-                <div>
-                  <strong>
-                    [{whCheck.finding.code}] {whCheck.finding.title}
-                  </strong>
-                  <div>{whCheck.finding.detail}</div>
-                </div>
-                <SeverityBadge severity={whCheck.finding.severity} />
-              </div>
-            )}
-          </div>
+
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Severity</th>
+                    <th>Code</th>
+                    <th>Analytics Assessment</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {analyticsBattery.findings.map((f, idx) => (
+                    <tr key={`${f.code}-${idx}`}>
+                      <td>
+                        <SeverityBadge severity={f.severity} />
+                      </td>
+                      <td className="mono">{f.code}</td>
+                      <td>
+                        <strong>{f.title}</strong>
+                        <div className="brand-sub">{f.detail}</div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
+
+      <LiveTelemetryChart
+        mode={mode}
+        scenarioId={scenarioId}
+        udid={udid}
+        designCapacityMah={deviceDesignMah}
+      />
+
+      <details className="disclosure-panel">
+        <summary className="disclosure-summary">
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+            <Calculator size={16} /> Optional: External USB-C Power Meter Wh Comparator
+          </span>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+            {whCheck?.finding && <SeverityBadge severity={whCheck.finding.severity} />}
+            <ChevronDown size={15} />
+          </span>
+        </summary>
+
+        <div className="disclosure-body">
+          <form onSubmit={(e) => void handleSubmit(e)}>
+            <div className="form-grid">
+              <div className="field">
+                <label htmlFor="wh-preset">Device Preset</label>
+                <select
+                  id="wh-preset"
+                  className="select-input"
+                  value={selectedPreset}
+                  onChange={(e) => setSelectedPreset(e.target.value)}
+                >
+                  {deviceDesignMah && deviceDesignMah > 0 && (
+                    <option value={DEVICE_CUSTOM_PRESET}>
+                      Connected Device ({deviceDesignMah} mAh)
+                    </option>
+                  )}
+                  {Object.values(presets).map((preset) => (
+                    <option key={preset.product_type} value={preset.product_type}>
+                      {preset.marketing_name} ({preset.design_capacity_mah} mAh)
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="field">
+                <label htmlFor="wh-claimed">Claimed Settings %</label>
+                <input
+                  id="wh-claimed"
+                  type="number"
+                  step="0.5"
+                  min="1"
+                  max="120"
+                  className="text-input tabular"
+                  value={claimedHealth}
+                  onChange={(e) => setClaimedHealth(e.target.value)}
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor="wh-start">Start SoC %</label>
+                <input
+                  id="wh-start"
+                  type="number"
+                  min="0"
+                  max="99"
+                  className="text-input tabular"
+                  value={startSoc}
+                  onChange={(e) => setStartSoc(e.target.value)}
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor="wh-end">End SoC %</label>
+                <input
+                  id="wh-end"
+                  type="number"
+                  min="1"
+                  max="100"
+                  className="text-input tabular"
+                  value={endSoc}
+                  onChange={(e) => setEndSoc(e.target.value)}
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor="wh-measured">Measured Meter Wh</label>
+                <input
+                  id="wh-measured"
+                  type="number"
+                  step="0.05"
+                  min="0.1"
+                  className="text-input tabular"
+                  value={measuredWh}
+                  onChange={(e) => setMeasuredWh(e.target.value)}
+                />
+              </div>
+
+              <button type="submit" className="btn btn-primary" disabled={submitting}>
+                {submitting ? "Calculating..." : "Verify Wh Intake"}
+              </button>
+            </div>
+          </form>
+
+          {whError && (
+            <div className="banner banner-error" style={{ marginTop: 12 }}>
+              {whError}
+            </div>
+          )}
+
+          {whCheck && (
+            <div style={{ marginTop: 14 }}>
+              <div className="kv-grid">
+                <div className="kv-row">
+                  <span className="kv-label">Expected Energy Window</span>
+                  <span className="kv-value tabular mono">
+                    {whCheck.expected_min_wh.toFixed(2)} – {whCheck.expected_max_wh.toFixed(2)} Wh
+                  </span>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-label">Estimated True Health</span>
+                  <span className="kv-value tabular mono">
+                    {whCheck.estimated_health_mid_pct != null
+                      ? `~${whCheck.estimated_health_mid_pct.toFixed(1)}% (${whCheck.estimated_health_min_pct}–${whCheck.estimated_health_max_pct}%)`
+                      : "Enter Measured Wh"}
+                  </span>
+                </div>
+              </div>
+              {whCheck.finding && (
+                <div
+                  className={`banner ${
+                    whCheck.finding.severity === "AVOID" ? "banner-hard-stop" : "banner-info"
+                  }`}
+                  style={{ marginTop: 10 }}
+                >
+                  <div>
+                    <strong>
+                      [{whCheck.finding.code}] {whCheck.finding.title}
+                    </strong>
+                    <div>{whCheck.finding.detail}</div>
+                  </div>
+                  <SeverityBadge severity={whCheck.finding.severity} />
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </details>
     </>
   );
 }

@@ -334,3 +334,45 @@ def test_api_sse_emits_frozen_telemetry_warning_over_persistent_usb_stream(
     assert events[0]["frozen_warning"] is None
     assert events[18]["frozen_warning"] is None
     assert events[19]["frozen_warning"]["code"] == "BATTERY_TELEMETRY_FROZEN"
+
+
+def test_api_analytics_battery_and_session_history(tmp_path: Path) -> None:
+    app = create_app(token=TEST_TOKEN, reports_dir=tmp_path)
+    client = TestClient(app)
+
+    scan1 = client.post(
+        "/api/scan",
+        headers=_headers(),
+        json={"mode": "demo", "scenario_id": "clean_au_a3293", "settings_health_pct": 94.0},
+    )
+    assert scan1.status_code == 200
+    payload1 = scan1.json()
+    assert payload1["analytics_battery"]["log_count"] >= 2
+    assert payload1["analytics_battery"]["overall_severity"] == "PASS"
+
+    scan2 = client.post(
+        "/api/scan",
+        headers=_headers(),
+        json={"mode": "demo", "scenario_id": "boosted_battery_panic"},
+    )
+    assert scan2.status_code == 200
+    payload2 = scan2.json()
+    assert payload2["analytics_battery"]["overall_severity"] == "AVOID"
+    assert payload2["battery"]["settings_health_source"] == "analytics"
+
+    confirm = client.post(
+        "/api/region/a-number",
+        headers=_headers(),
+        json={"a_number": "A3293"},
+    )
+    assert confirm.status_code == 200
+
+    history_res = client.get("/api/history", headers=_headers())
+    assert history_res.status_code == 200
+    entries = history_res.json()["entries"]
+    assert len(entries) == 2
+    assert entries[-1]["a_number"] == "A3293"
+
+    clear_res = client.delete("/api/history", headers=_headers())
+    assert clear_res.status_code == 200
+    assert clear_res.json()["entries"] == []

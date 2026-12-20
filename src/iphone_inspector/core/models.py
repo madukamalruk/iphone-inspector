@@ -108,8 +108,34 @@ class RawBatteryTelemetry(BaseModel):
     external_connected: bool | None = None
     serial: str = ""
     manufacture_date: date | None = None
+    cell_disconnect_count: int | None = None
+    total_operating_hours: float | None = None
+    lifetime_max_temp_c: float | None = None
+    lifetime_min_temp_c: float | None = None
+    lifetime_max_voltage_mv: int | None = None
+    lifetime_min_voltage_mv: int | None = None
+    adapter_watts: float | None = None
+    gas_gauge_firmware: str = ""
     raw_source: dict[str, Any] = Field(default_factory=dict)
     captured_at: datetime
+
+
+class AnalyticsBatterySnapshot(BaseModel):
+    """Parsed daily battery summary from an iOS Analytics-*.ips log."""
+
+    filename: str
+    log_date: date | None = None
+    max_capacity_pct: float | None = None
+    nominal_charge_capacity_mah: int | None = None
+    maximum_fcc_mah: int | None = None
+    apple_raw_max_capacity_mah: int | None = None
+    design_capacity_mah: int | None = None
+    cycle_count: int | None = None
+    avg_temp_c: float | None = None
+    max_temp_c: float | None = None
+    min_temp_c: float | None = None
+    daily_max_soc: int | None = None
+    daily_min_soc: int | None = None
 
 
 class RawCrashLog(BaseModel):
@@ -142,7 +168,9 @@ class RegionAssessment(BaseModel):
     overall_severity: Severity
     product_family: str
     a_number: str
+    a_number_source: Literal["lockdown", "inferred", "manual", "missing"] = "missing"
     a_number_region: str
+    storage_tier_gb: int | None = None
     sim_hardware: str
     region_code: str
     region_name: str
@@ -175,5 +203,6 @@ class DeviceSnapshot(BaseModel):
     identity: DeviceIdentity
     battery: RawBatteryTelemetry | None = None
     crash_logs: list[RawCrashLog] = Field(default_factory=list)
+    analytics_logs: list[RawCrashLog] = Field(default_factory=list)
     profiles: list[ConfigurationProfile] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)

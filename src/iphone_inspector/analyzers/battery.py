@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -74,6 +74,7 @@ class BatteryAssessment(BaseModel):
     raw_ratio_pct: float | None = None
     effective_real_health_pct: float | None = None
     settings_health_pct: float | None = None
+    settings_health_source: Literal["manual", "analytics", "none"] = "none"
     settings_gap_pct: float | None = None
     cycle_count: int | None = None
     voltage_mv: int | None = None
@@ -82,6 +83,14 @@ class BatteryAssessment(BaseModel):
     temperature_c: float | None = None
     state_of_charge_pct: int | None = None
     manufacture_date: date | None = None
+    cell_disconnect_count: int | None = None
+    total_operating_hours: float | None = None
+    lifetime_max_temp_c: float | None = None
+    lifetime_min_temp_c: float | None = None
+    lifetime_max_voltage_mv: int | None = None
+    lifetime_min_voltage_mv: int | None = None
+    adapter_watts: float | None = None
+    gas_gauge_firmware: str = ""
     findings: list[Finding] = Field(default_factory=list)
 
 
@@ -111,6 +120,10 @@ def _collect_candidate_dicts(raw: Mapping[str, Any]) -> list[Mapping[str, Any]]:
         nested = raw.get(nested_key)
         if isinstance(nested, Mapping):
             candidates.append(nested)
+            if nested_key == "BatteryData":
+                lifetime = nested.get("LifetimeData")
+                if isinstance(lifetime, Mapping):
+                    candidates.append(lifetime)
     return candidates
 
 
@@ -306,6 +319,42 @@ def normalize_battery_payload(
         _lookup_value(candidates, "ManufactureDate", "manufacture_date")
     )
 
+    cell_disconnect_count = _to_int(
+        _lookup_value(candidates, "BatteryCellDisconnectCount", "cell_disconnect_count")
+    )
+    raw_op_time = _to_int(
+        _lookup_value(candidates, "TotalOperatingTime", "total_operating_hours")
+    )
+    total_operating_hours: float | None = None
+    if raw_op_time is not None and raw_op_time >= 0:
+        # LifetimeData TotalOperatingTime is reported in hours (occasionally minutes if huge).
+        total_operating_hours = float(raw_op_time)
+
+    lifetime_max_temp_c = _decode_temperature_c(
+        _lookup_value(candidates, "MaximumTemperature", "lifetime_max_temp_c")
+    )
+    lifetime_min_temp_c = _decode_temperature_c(
+        _lookup_value(candidates, "MinimumTemperature", "lifetime_min_temp_c")
+    )
+    lifetime_max_voltage_mv = _decode_voltage_mv(
+        _lookup_value(candidates, "MaximumPackVoltage", "lifetime_max_voltage_mv")
+    )
+    lifetime_min_voltage_mv = _decode_voltage_mv(
+        _lookup_value(candidates, "MinimumPackVoltage", "lifetime_min_voltage_mv")
+    )
+
+    adapter_watts: float | None = None
+    adapter_details = raw.get("AdapterDetails")
+    if isinstance(adapter_details, Mapping):
+        watts_raw = adapter_details.get("Watts")
+        if isinstance(watts_raw, (int, float)) and not isinstance(watts_raw, bool):
+            adapter_watts = round(float(watts_raw), 1)
+    if adapter_watts is None and isinstance(raw.get("adapter_watts"), (int, float)):
+        adapter_watts = round(float(raw["adapter_watts"]), 1)
+
+    gg_fw_val = _lookup_value(candidates, "GasGaugeFirmwareVersion", "gas_gauge_firmware")
+    gas_gauge_firmware = str(gg_fw_val).strip() if gg_fw_val is not None else ""
+
     sanitized_raw = sanitize_plist_for_json(raw)
     return RawBatteryTelemetry(
         design_capacity_mah=design_capacity,
@@ -321,6 +370,14 @@ def normalize_battery_payload(
         external_connected=external_connected,
         serial=serial,
         manufacture_date=manufacture_date,
+        cell_disconnect_count=cell_disconnect_count,
+        total_operating_hours=total_operating_hours,
+        lifetime_max_temp_c=lifetime_max_temp_c,
+        lifetime_min_temp_c=lifetime_min_temp_c,
+        lifetime_max_voltage_mv=lifetime_max_voltage_mv,
+        lifetime_min_voltage_mv=lifetime_min_voltage_mv,
+        adapter_watts=adapter_watts,
+        gas_gauge_firmware=gas_gauge_firmware,
         raw_source=sanitized_raw if isinstance(sanitized_raw, dict) else {},
         captured_at=captured_at or datetime.now(UTC),
     )
@@ -330,6 +387,7 @@ def analyze_battery(
     telemetry: RawBatteryTelemetry,
     *,
     settings_health_pct: float | None = None,
+    analytics_max_capacity_pct: float | None = None,
     first_use_date: date | None = None,
     documented_replacement: bool = False,
     reference_date: date | None = None,
@@ -339,6 +397,14 @@ def analyze_battery(
     design = telemetry.design_capacity_mah
     nominal = telemetry.nominal_charge_capacity_mah
     raw_max = telemetry.apple_raw_max_capacity_mah
+
+    effective_settings_pct: float | None = settings_health_pct
+    settings_health_source: Literal["manual", "analytics", "none"] = "none"
+    if settings_health_pct is not None:
+        settings_health_source = "manual"
+    elif analytics_max_capacity_pct is not None:
+        effective_settings_pct = analytics_max_capacity_pct
+        settings_health_source = "analytics"
 
     nominal_ratio_pct: float | None = None
     raw_ratio_pct: float | None = None
@@ -352,8 +418,8 @@ def analyze_battery(
     effective_real_health = round(min(available_ratios), 1) if available_ratios else None
 
     settings_gap_pct: float | None = None
-    if settings_health_pct is not None and effective_real_health is not None:
-        settings_gap_pct = round(settings_health_pct - effective_real_health, 1)
+    if effective_settings_pct is not None and effective_real_health is not None:
+        settings_gap_pct = round(effective_settings_pct - effective_real_health, 1)
 
     power_w: float | None = None
     if telemetry.voltage_mv is not None and telemetry.instant_amperage_ma is not None:
@@ -418,7 +484,12 @@ def analyze_battery(
             )
         )
 
-    if settings_gap_pct is not None:
+    if settings_gap_pct is not None and effective_settings_pct is not None:
+        source_label = (
+            "iOS Analytics"
+            if settings_health_source == "analytics"
+            else "iOS Settings"
+        )
         if settings_gap_pct >= 10.0:
             findings.append(
                 Finding(
@@ -426,15 +497,17 @@ def analyze_battery(
                     module="M2",
                     severity=Severity.AVOID,
                     title=(
-                        f"Battery boost suspected: Settings shows {settings_health_pct:.0f}% "
-                        f"vs {effective_real_health:.1f}% raw ({settings_gap_pct:+.1f} pp)"
+                        f"Battery boost suspected: {source_label} shows "
+                        f"{effective_settings_pct:.0f}% vs {effective_real_health:.1f}% raw "
+                        f"({settings_gap_pct:+.1f} pp)"
                     ),
                     detail=(
-                        "iOS Settings Maximum Capacity exceeds raw AppleSmartBattery capacity "
-                        "by >= 10 percentage points — classic BMS reprogramming/boost symptom."
+                        f"{source_label} Maximum Capacity exceeds raw AppleSmartBattery "
+                        "capacity by >= 10 percentage points — classic BMS boost symptom."
                     ),
                     evidence={
-                        "settings_health_pct": settings_health_pct,
+                        "settings_health_pct": effective_settings_pct,
+                        "settings_health_source": settings_health_source,
                         "effective_real_health_pct": effective_real_health,
                         "gap_pct": settings_gap_pct,
                     },
@@ -447,14 +520,17 @@ def analyze_battery(
                     module="M2",
                     severity=Severity.CAUTION,
                     title=(
-                        f"Settings vs raw battery gap ({settings_gap_pct:+.1f} pp) — "
-                        "verify with USB-C Wh test"
+                        f"{source_label} vs raw battery gap ({settings_gap_pct:+.1f} pp) — "
+                        "verify with timed charge test"
                     ),
                     detail=(
-                        "Minor divergence between iOS Settings percentage and raw capacity "
-                        "ratios; confirm real capacity with a 20% -> 80% USB-C Wh measurement."
+                        f"Minor divergence between {source_label} percentage and raw capacity "
+                        "ratios; confirm real capacity with a 10-minute USB charge test."
                     ),
-                    evidence={"gap_pct": settings_gap_pct},
+                    evidence={
+                        "gap_pct": settings_gap_pct,
+                        "settings_health_source": settings_health_source,
+                    },
                 )
             )
 
@@ -462,7 +538,7 @@ def analyze_battery(
     if cycles is not None:
         high_health_claim = (
             effective_real_health is not None and effective_real_health >= 98.0
-        ) or (settings_health_pct is not None and settings_health_pct >= 99.0)
+        ) or (effective_settings_pct is not None and effective_settings_pct >= 99.0)
         if high_health_claim and cycles > 400:
             findings.append(
                 Finding(
@@ -479,7 +555,7 @@ def analyze_battery(
                     evidence={
                         "cycle_count": cycles,
                         "effective_real_health_pct": effective_real_health,
-                        "settings_health_pct": settings_health_pct,
+                        "settings_health_pct": effective_settings_pct,
                     },
                 )
             )
@@ -489,7 +565,7 @@ def analyze_battery(
             age_days = (today - first_use_date).days
             very_high_health = (
                 (effective_real_health is not None and effective_real_health >= 99.0)
-                or (settings_health_pct is not None and settings_health_pct >= 99.0)
+                or (effective_settings_pct is not None and effective_settings_pct >= 99.0)
             )
             if age_days >= 540 and cycles < 20 and very_high_health:
                 findings.append(
@@ -577,6 +653,55 @@ def analyze_battery(
             )
         )
 
+    if (
+        telemetry.cell_disconnect_count is not None
+        and telemetry.cell_disconnect_count >= 1
+        and not documented_replacement
+    ):
+        findings.append(
+            Finding(
+                code="BATTERY_CELL_DISCONNECT_DETECTED",
+                module="M2",
+                severity=Severity.CAUTION,
+                title=(
+                    f"Battery cell disconnect recorded ({telemetry.cell_disconnect_count} time(s))"
+                ),
+                detail=(
+                    "BatteryCellDisconnectCount >= 1 indicates the battery FPC was previously "
+                    "disconnected or the device was opened. Inspect Parts & Service History and "
+                    "pentalobe screws."
+                ),
+                evidence={"cell_disconnect_count": telemetry.cell_disconnect_count},
+            )
+        )
+
+    if (
+        telemetry.total_operating_hours is not None
+        and telemetry.total_operating_hours >= 2000.0
+        and cycles is not None
+        and cycles < 25
+        and not documented_replacement
+    ):
+        findings.append(
+            Finding(
+                code="BATTERY_OPERATING_HOURS_CYCLE_MISMATCH",
+                module="M2",
+                severity=Severity.AVOID,
+                title=(
+                    f"High operating hours ({int(telemetry.total_operating_hours)} h) "
+                    f"vs only {cycles} cycle(s)"
+                ),
+                detail=(
+                    "Battery LifetimeData shows thousands of operating hours while CycleCount "
+                    "is near zero without an Apple replacement receipt — strong BMS reset."
+                ),
+                evidence={
+                    "total_operating_hours": telemetry.total_operating_hours,
+                    "cycle_count": cycles,
+                },
+            )
+        )
+
     return BatteryAssessment(
         overall_severity=worst_severity(f.severity for f in findings),
         design_capacity_mah=design,
@@ -585,7 +710,8 @@ def analyze_battery(
         nominal_ratio_pct=nominal_ratio_pct,
         raw_ratio_pct=raw_ratio_pct,
         effective_real_health_pct=effective_real_health,
-        settings_health_pct=settings_health_pct,
+        settings_health_pct=effective_settings_pct,
+        settings_health_source=settings_health_source,
         settings_gap_pct=settings_gap_pct,
         cycle_count=cycles,
         voltage_mv=telemetry.voltage_mv,
@@ -594,6 +720,14 @@ def analyze_battery(
         temperature_c=telemetry.temperature_c,
         state_of_charge_pct=telemetry.state_of_charge_pct,
         manufacture_date=telemetry.manufacture_date,
+        cell_disconnect_count=telemetry.cell_disconnect_count,
+        total_operating_hours=telemetry.total_operating_hours,
+        lifetime_max_temp_c=telemetry.lifetime_max_temp_c,
+        lifetime_min_temp_c=telemetry.lifetime_min_temp_c,
+        lifetime_max_voltage_mv=telemetry.lifetime_max_voltage_mv,
+        lifetime_min_voltage_mv=telemetry.lifetime_min_voltage_mv,
+        adapter_watts=telemetry.adapter_watts,
+        gas_gauge_firmware=telemetry.gas_gauge_firmware,
         findings=findings,
     )
 

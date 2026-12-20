@@ -158,5 +158,30 @@ async def test_correlate_import_with_snapshot_and_validation() -> None:
     with pytest.raises(ValueError):
         import_external_file("broken.json", "{not valid json")
 
+
+def test_import_analytics_ips_daily_battery_log() -> None:
+    ndjson = "\n".join(
+        [
+            json.dumps({"bug_type": "298", "os_version": "iPhone OS 18.3.1"}),
+            json.dumps(
+                {
+                    "name": "com.apple.power.battery.daily",
+                    "message": {
+                        "last_value_MaximumCapacityPercent": 81,
+                        "last_value_CycleCount": 420,
+                        "last_value_NominalChargeCapacity": 2901,
+                        "last_value_AppleRawMaxCapacity": 2890,
+                        "last_value_DesignCapacity": 3582,
+                    },
+                }
+            ),
+        ]
+    )
+    report = import_external_file("Analytics-2026-12-18-000100.ips.ca.synced", ndjson)
+    assert report.source_format == "analytics_ips"
+    assert report.battery_health_pct == pytest.approx(81.0, abs=0.1)
+    assert report.cycle_count == 420
+    assert report.overall_severity == Severity.PASS
+
     with pytest.raises(ValueError):
         import_external_file("huge.txt", "A" * (10 * 1024 * 1024 + 10))

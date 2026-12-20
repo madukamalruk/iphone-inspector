@@ -1,10 +1,21 @@
 import { useState } from "react";
-import { FileWarning, Lock } from "lucide-react";
-import type { PanicAssessment } from "../types";
+import { Activity, FileWarning, Lock } from "lucide-react";
+import type {
+  AnalyticsBatteryAssessment,
+  PanicAssessment,
+  RawCrashLog,
+} from "../types";
 import { SeverityBadge } from "./Badge";
 
-export function PanicTab({ panic }: { panic: PanicAssessment }) {
+interface Props {
+  panic: PanicAssessment;
+  analyticsLogs?: RawCrashLog[];
+  analyticsBattery?: AnalyticsBatteryAssessment | null;
+}
+
+export function PanicTab({ panic, analyticsLogs = [], analyticsBattery }: Props) {
   const [expandedFile, setExpandedFile] = useState<string | null>(null);
+  const [expandedAnalytics, setExpandedAnalytics] = useState<string | null>(null);
 
   return (
     <>
@@ -97,6 +108,80 @@ export function PanicTab({ panic }: { panic: PanicAssessment }) {
                         </button>
                         {isOpen && log.excerpt && (
                           <pre className="code-block">{log.excerpt}</pre>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <div className="panel">
+        <div className="panel-header">
+          <h3 className="panel-title">
+            <Activity size={16} /> Pulled iOS Daily Analytics Logs ({analyticsLogs.length})
+          </h3>
+          {analyticsBattery && <SeverityBadge severity={analyticsBattery.overall_severity} />}
+        </div>
+
+        {analyticsLogs.length === 0 ? (
+          <div className="banner banner-info">
+            No Analytics-*.ips logs found over USB. On real iPhones, enable Settings -&gt; Privacy
+            &amp; Security -&gt; Analytics &amp; Improvements -&gt; Share iPhone Analytics and plug back
+            in, or import an Analytics-*.ips file in M5 Checklist &amp; Import.
+          </div>
+        ) : (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Analytics File</th>
+                  <th>Date</th>
+                  <th>Max Capacity</th>
+                  <th>Nominal / Raw</th>
+                  <th>Cycles</th>
+                  <th>Temp Range</th>
+                  <th>Preview</th>
+                </tr>
+              </thead>
+              <tbody>
+                {analyticsLogs.map((raw) => {
+                  const snap = analyticsBattery?.history.find(
+                    (h) => h.filename === raw.filename,
+                  );
+                  const isOpen = expandedAnalytics === raw.filename;
+                  return (
+                    <tr key={raw.filename}>
+                      <td className="mono">{raw.filename}</td>
+                      <td className="mono">{snap?.log_date ?? "—"}</td>
+                      <td className="tabular mono">
+                        {snap?.max_capacity_pct != null ? `${snap.max_capacity_pct}%` : "N/A"}
+                      </td>
+                      <td className="tabular mono">
+                        {snap?.nominal_charge_capacity_mah ?? "N/A"} /{" "}
+                        {snap?.apple_raw_max_capacity_mah ?? "N/A"} mAh
+                      </td>
+                      <td className="tabular mono">{snap?.cycle_count ?? "N/A"}</td>
+                      <td className="tabular mono">
+                        {snap?.min_temp_c != null && snap?.max_temp_c != null
+                          ? `${snap.min_temp_c.toFixed(1)}–${snap.max_temp_c.toFixed(1)} °C`
+                          : "—"}
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() =>
+                            setExpandedAnalytics(isOpen ? null : raw.filename)
+                          }
+                        >
+                          {isOpen ? "Hide Raw" : "View Snippet"}
+                        </button>
+                        {isOpen && (
+                          <pre className="code-block">{raw.content.slice(0, 700)}</pre>
                         )}
                       </td>
                     </tr>

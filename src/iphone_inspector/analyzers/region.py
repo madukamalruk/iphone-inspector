@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from typing import Literal
 
 from iphone_inspector.core.models import (
     DeviceIdentity,
@@ -274,7 +275,285 @@ _A_NUMBER_SPECS: dict[str, _ANumberSpec] = {
             "units indicate CNC frame modification or housing/board tampering."
         ),
     ),
+    # iPhone 16 Pro Max
+    "A3296": _ANumberSpec(
+        family="iPhone 16 Pro Max",
+        region_label="Global / AU / SG / EU / UK / KR",
+        sim_hardware="1x nano-SIM + dual eSIM",
+        severity=Severity.PASS,
+        code="A_NUMBER_GLOBAL_PREFERRED",
+        title="Global A3296 hardware (nano-SIM + eSIM)",
+        detail=(
+            "A3296 is the preferred international iPhone 16 Pro Max variant with "
+            "nano-SIM + eSIM."
+        ),
+    ),
+    "A3295": _ANumberSpec(
+        family="iPhone 16 Pro Max",
+        region_label="Canada / Japan / UAE / Bahrain / Kuwait / Qatar / SA / MX",
+        sim_hardware="1x nano-SIM + dual eSIM",
+        severity=Severity.PASS,
+        code="A_NUMBER_GLOBAL_SECONDARY",
+        title="International A3295 hardware (nano-SIM + eSIM)",
+        detail=(
+            "A3295 includes factory nano-SIM and eSIM hardware; check regional "
+            "suffix notes below."
+        ),
+    ),
+    "A3297": _ANumberSpec(
+        family="iPhone 16 Pro Max",
+        region_label="China Mainland / Hong Kong / Macao",
+        sim_hardware="Dual physical nano-SIM (No eSIM)",
+        severity=Severity.AVOID,
+        code="A_NUMBER_NO_ESIM_CN_HK",
+        title="China/HK/Macao A3297 lacks eSIM hardware",
+        detail="A3297 omits eSIM hardware entirely (dual physical nano-SIM only).",
+    ),
+    "A3084": _ANumberSpec(
+        family="iPhone 16 Pro Max",
+        region_label="United States / Puerto Rico",
+        sim_hardware="Dual eSIM only (No physical SIM slot)",
+        severity=Severity.AVOID,
+        code="A_NUMBER_US_ESIM_ONLY",
+        title="US A3084 is eSIM-only — high CNC cut-SIM & housing-swap risk",
+        detail=(
+            "Factory A3084 has no physical SIM tray; physical SIM trays indicate "
+            "frame cutting or swap."
+        ),
+    ),
+    # iPhone 15 Pro Max
+    "A3106": _ANumberSpec(
+        family="iPhone 15 Pro Max",
+        region_label="Global / AU / SG / EU / UK / KR",
+        sim_hardware="1x nano-SIM + dual eSIM",
+        severity=Severity.PASS,
+        code="A_NUMBER_GLOBAL_PREFERRED",
+        title="Global A3106 hardware (nano-SIM + eSIM)",
+        detail=(
+            "A3106 is the preferred international iPhone 15 Pro Max variant with "
+            "nano-SIM + eSIM."
+        ),
+    ),
+    "A3105": _ANumberSpec(
+        family="iPhone 15 Pro Max",
+        region_label="Canada / Japan / UAE / MX / SA",
+        sim_hardware="1x nano-SIM + dual eSIM",
+        severity=Severity.PASS,
+        code="A_NUMBER_GLOBAL_SECONDARY",
+        title="International A3105 hardware (nano-SIM + eSIM)",
+        detail=(
+            "A3105 includes factory nano-SIM and eSIM hardware; check regional "
+            "suffix notes below."
+        ),
+    ),
+    "A3108": _ANumberSpec(
+        family="iPhone 15 Pro Max",
+        region_label="China Mainland / Hong Kong / Macao",
+        sim_hardware="Dual physical nano-SIM (No eSIM)",
+        severity=Severity.AVOID,
+        code="A_NUMBER_NO_ESIM_CN_HK",
+        title="China/HK/Macao A3108 lacks eSIM hardware",
+        detail="A3108 omits eSIM hardware entirely (dual physical nano-SIM only).",
+    ),
+    "A2849": _ANumberSpec(
+        family="iPhone 15 Pro Max",
+        region_label="United States / Puerto Rico",
+        sim_hardware="Dual eSIM only (No physical SIM slot)",
+        severity=Severity.AVOID,
+        code="A_NUMBER_US_ESIM_ONLY",
+        title="US A2849 is eSIM-only — high CNC cut-SIM & housing-swap risk",
+        detail=(
+            "Factory A2849 has no physical SIM tray; physical SIM trays indicate "
+            "frame cutting or swap."
+        ),
+    ),
+    # iPhone 16
+    "A3287": _ANumberSpec(
+        family="iPhone 16",
+        region_label="Global / AU / SG / EU / UK / KR",
+        sim_hardware="1x nano-SIM + dual eSIM",
+        severity=Severity.PASS,
+        code="A_NUMBER_GLOBAL_PREFERRED",
+        title="Global A3287 hardware (nano-SIM + eSIM)",
+        detail="A3287 is the international iPhone 16 variant with factory nano-SIM + eSIM.",
+    ),
+    # iPhone 14 Pro / Pro Max
+    "A2890": _ANumberSpec(
+        family="iPhone 14 Pro",
+        region_label="Global / AU / SG / EU / UK / KR",
+        sim_hardware="1x nano-SIM + dual eSIM",
+        severity=Severity.PASS,
+        code="A_NUMBER_GLOBAL_PREFERRED",
+        title="Global A2890 hardware (nano-SIM + eSIM)",
+        detail="A2890 is the international iPhone 14 Pro variant with factory nano-SIM + eSIM.",
+    ),
+    "A2892": _ANumberSpec(
+        family="iPhone 14 Pro",
+        region_label="China Mainland / Hong Kong / Macao",
+        sim_hardware="Dual physical nano-SIM (No eSIM)",
+        severity=Severity.AVOID,
+        code="A_NUMBER_NO_ESIM_CN_HK",
+        title="China/HK/Macao A2892 lacks eSIM hardware",
+        detail="A2892 omits eSIM hardware entirely (dual physical nano-SIM only).",
+    ),
+    "A2650": _ANumberSpec(
+        family="iPhone 14 Pro",
+        region_label="United States / Puerto Rico",
+        sim_hardware="Dual eSIM only (No physical SIM slot)",
+        severity=Severity.AVOID,
+        code="A_NUMBER_US_ESIM_ONLY",
+        title="US A2650 is eSIM-only — high CNC cut-SIM & housing-swap risk",
+        detail=(
+            "Factory A2650 has no physical SIM tray; physical SIM trays indicate "
+            "frame cutting or swap."
+        ),
+    ),
+    "A2894": _ANumberSpec(
+        family="iPhone 14 Pro Max",
+        region_label="Global / AU / SG / EU / UK / KR",
+        sim_hardware="1x nano-SIM + dual eSIM",
+        severity=Severity.PASS,
+        code="A_NUMBER_GLOBAL_PREFERRED",
+        title="Global A2894 hardware (nano-SIM + eSIM)",
+        detail="A2894 is the international iPhone 14 Pro Max variant with factory nano-SIM + eSIM.",
+    ),
+    # iPhone 13 / 13 Pro
+    "A2633": _ANumberSpec(
+        family="iPhone 13",
+        region_label="Global / AU / SG / EU / UK / KR",
+        sim_hardware="1x nano-SIM + dual eSIM",
+        severity=Severity.PASS,
+        code="A_NUMBER_GLOBAL_PREFERRED",
+        title="Global A2633 hardware (nano-SIM + eSIM)",
+        detail="A2633 is the international iPhone 13 variant with factory nano-SIM + eSIM.",
+    ),
+    "A2631": _ANumberSpec(
+        family="iPhone 13",
+        region_label="Canada / Japan / Mexico / Saudi Arabia",
+        sim_hardware="1x nano-SIM + dual eSIM",
+        severity=Severity.PASS,
+        code="A_NUMBER_GLOBAL_SECONDARY",
+        title="International A2631 hardware (nano-SIM + eSIM)",
+        detail=(
+            "A2631 includes factory nano-SIM and eSIM hardware; check regional "
+            "suffix notes below."
+        ),
+    ),
+    "A2634": _ANumberSpec(
+        family="iPhone 13",
+        region_label="China Mainland / Hong Kong / Macao",
+        sim_hardware="Dual physical nano-SIM (No eSIM)",
+        severity=Severity.AVOID,
+        code="A_NUMBER_NO_ESIM_CN_HK",
+        title="China/HK/Macao A2634 lacks eSIM hardware",
+        detail="A2634 omits eSIM hardware entirely (dual physical nano-SIM only).",
+    ),
+    "A2482": _ANumberSpec(
+        family="iPhone 13",
+        region_label="United States / Puerto Rico",
+        sim_hardware="1x nano-SIM + dual eSIM (Legacy US SIM)",
+        severity=Severity.INFO,
+        code="A_NUMBER_US_LEGACY_SIM",
+        title="US iPhone 13 (A2482) includes factory nano-SIM + eSIM",
+        detail=(
+            "US iPhone 13 shipped with a physical nano-SIM tray; verify Carrier Lock "
+            "reads 'No SIM restrictions'."
+        ),
+    ),
+    "A2638": _ANumberSpec(
+        family="iPhone 13 Pro",
+        region_label="Global / AU / SG / EU / UK / KR",
+        sim_hardware="1x nano-SIM + dual eSIM",
+        severity=Severity.PASS,
+        code="A_NUMBER_GLOBAL_PREFERRED",
+        title="Global A2638 hardware (nano-SIM + eSIM)",
+        detail="A2638 is the international iPhone 13 Pro variant with factory nano-SIM + eSIM.",
+    ),
+    "A2483": _ANumberSpec(
+        family="iPhone 13 Pro",
+        region_label="United States / Puerto Rico",
+        sim_hardware="1x nano-SIM + dual eSIM (Legacy US SIM)",
+        severity=Severity.INFO,
+        code="A_NUMBER_US_LEGACY_SIM",
+        title="US iPhone 13 Pro (A2483) includes factory nano-SIM + eSIM",
+        detail=(
+            "US iPhone 13 Pro shipped with a physical nano-SIM tray; verify Carrier Lock "
+            "reads 'No SIM restrictions'."
+        ),
+    ),
 }
+
+_STANDARD_STORAGE_TIERS_GB: tuple[int, ...] = (64, 128, 256, 512, 1024)
+
+# Unambiguous (ProductType, tier) -> A-number lookup.
+# ZP/A and ZA/A are intentionally omitted so HK dual-SIM A3294/A3104 never auto-pass as SG.
+_INFER_BY_PRODUCT: dict[str, dict[str, str]] = {
+    "iPhone17,1": {"global": "A3293", "secondary": "A3292", "cn": "A3294", "us": "A3083"},
+    "iPhone17,2": {"global": "A3296", "secondary": "A3295", "cn": "A3297", "us": "A3084"},
+    "iPhone17,3": {"global": "A3287"},
+    "iPhone16,1": {"global": "A3102", "secondary": "A3101", "cn": "A3104", "us": "A2848"},
+    "iPhone16,2": {"global": "A3106", "secondary": "A3105", "cn": "A3108", "us": "A2849"},
+    "iPhone15,2": {"global": "A2890", "cn": "A2892", "us": "A2650"},
+    "iPhone15,3": {"global": "A2894"},
+    "iPhone14,5": {"global": "A2633", "secondary": "A2631", "cn": "A2634", "us": "A2482"},
+    "iPhone14,2": {"global": "A2638", "us": "A2483"},
+}
+
+_GLOBAL_TIER_REGIONS: frozenset[str] = frozenset(
+    {"X/A", "B/A", "ZD/A", "D/A", "F/A", "QN/A", "E/A", "KH/A", "HN/A", "TH/A", "MY/A", "VN/A"}
+)
+_SECONDARY_TIER_REGIONS: frozenset[str] = frozenset(
+    {"C/A", "VC/A", "J/A", "AE/A", "AA/A", "AH/A", "AB/A"}
+)
+
+
+def infer_a_number(product_type: str, region_code: str) -> str:
+    """Infer regulatory A-number when (ProductType, RegionInfo) is unambiguous."""
+    cleaned_region = region_code.strip().upper()
+    if not cleaned_region or cleaned_region in {"ZP/A", "ZA/A"}:
+        return ""
+    mapping = _INFER_BY_PRODUCT.get(product_type.strip())
+    if not mapping:
+        return ""
+    if cleaned_region == "LL/A":
+        return mapping.get("us", "")
+    if cleaned_region == "CH/A":
+        return mapping.get("cn", "")
+    if cleaned_region in _GLOBAL_TIER_REGIONS:
+        return mapping.get("global", "")
+    if cleaned_region in _SECONDARY_TIER_REGIONS:
+        return mapping.get("secondary", "")
+    return ""
+
+
+def compute_storage_tier(
+    total_disk_capacity_bytes: int | None,
+) -> tuple[int | None, Finding | None]:
+    """Normalize disk capacity bytes into Apple storage tiers and flag unusual NAND sizes."""
+    if total_disk_capacity_bytes is None or total_disk_capacity_bytes <= 0:
+        return None, None
+    gb_decimal = total_disk_capacity_bytes / 1_000_000_000
+    gb_binary = total_disk_capacity_bytes / (1024**3)
+    nearest_dec = min(_STANDARD_STORAGE_TIERS_GB, key=lambda t: abs(t - gb_decimal))
+    nearest_bin = min(_STANDARD_STORAGE_TIERS_GB, key=lambda t: abs(t - gb_binary))
+    err_dec = abs(nearest_dec - gb_decimal) / nearest_dec
+    err_bin = abs(nearest_bin - gb_binary) / nearest_bin
+    best_tier, best_err = (
+        (nearest_dec, err_dec) if err_dec <= err_bin else (nearest_bin, err_bin)
+    )
+    if best_err > 0.15:
+        return round(gb_decimal), Finding(
+            code="STORAGE_CAPACITY_UNUSUAL",
+            module="M1",
+            severity=Severity.CAUTION,
+            title=f"Non-standard storage capacity ({gb_decimal:.1f} GB reported)",
+            detail=(
+                "Reported storage does not match standard Apple tiers (64/128/256/512/1024 GB). "
+                "Verify Settings -> About capacity and check for NAND storage swap."
+            ),
+            evidence={"total_disk_capacity_bytes": total_disk_capacity_bytes},
+        )
+    return best_tier, None
 
 
 @dataclass(frozen=True, slots=True)
@@ -526,10 +805,28 @@ def evaluate_region_and_identity(
     findings: list[Finding] = []
 
     manual_clean = normalize_a_number(manual_a_number or "")
-    a_number = manual_clean or normalize_a_number(
-        identity.regulatory_model_number, identity.model_number
-    )
+    lockdown_clean = normalize_a_number(identity.regulatory_model_number, identity.model_number)
     region_code = extract_region_code(identity.region_info, identity.model_number)
+    inferred_clean = (
+        ""
+        if (manual_clean or lockdown_clean)
+        else infer_a_number(identity.product_type, region_code)
+    )
+
+    a_number_source: Literal["lockdown", "inferred", "manual", "missing"]
+    if manual_clean:
+        a_number = manual_clean
+        a_number_source = "manual"
+    elif lockdown_clean:
+        a_number = lockdown_clean
+        a_number_source = "lockdown"
+    elif inferred_clean:
+        a_number = inferred_clean
+        a_number_source = "inferred"
+    else:
+        a_number = ""
+        a_number_source = "missing"
+
     product_family = (
         identity.marketing_name.strip()
         or _PRODUCT_FAMILY_MAP.get(identity.product_type, "")
@@ -540,6 +837,7 @@ def evaluate_region_and_identity(
     color_name = decode_device_color(
         identity.product_type, identity.device_color, identity.enclosure_color
     )
+    storage_tier_gb, storage_finding = compute_storage_tier(identity.total_disk_capacity_bytes)
 
     if identity.is_supervised:
         findings.append(
@@ -561,15 +859,23 @@ def evaluate_region_and_identity(
         product_family = a_spec.family
         a_number_region = a_spec.region_label
         sim_hardware = a_spec.sim_hardware
+        detail_text = a_spec.detail
+        if a_number_source == "inferred":
+            detail_text = (
+                f"{a_spec.detail} (Inferred from {identity.product_type} + {region_code}; "
+                "visually confirm against USB-C port / Settings -> About.)"
+            )
         findings.append(
             Finding(
                 code=a_spec.code,
                 module="M1",
                 severity=a_spec.severity,
                 title=a_spec.title,
-                detail=a_spec.detail,
+                detail=detail_text,
                 evidence={
                     "a_number": a_number,
+                    "a_number_source": a_number_source,
+                    "inferred": a_number_source == "inferred",
                     "sim_hardware": sim_hardware,
                     "manual_confirmed": bool(manual_clean),
                 },
@@ -609,6 +915,8 @@ def evaluate_region_and_identity(
 
     if prefix_finding is not None:
         findings.append(prefix_finding)
+    if storage_finding is not None:
+        findings.append(storage_finding)
 
     if region_code in {"ZP/A", "ZA/A"}:
         region_name, hk_sg_finding = _evaluate_hk_sg_region(region_code, a_number)
@@ -751,7 +1059,9 @@ def evaluate_region_and_identity(
         overall_severity=worst_severity(f.severity for f in findings),
         product_family=product_family,
         a_number=a_number,
+        a_number_source=a_number_source,
         a_number_region=a_number_region,
+        storage_tier_gb=storage_tier_gb,
         sim_hardware=sim_hardware,
         region_code=region_code,
         region_name=region_name,

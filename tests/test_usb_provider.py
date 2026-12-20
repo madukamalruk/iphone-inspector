@@ -87,10 +87,12 @@ class _FakeCrashReportsManager:
         self,
         *,
         files_to_write: dict[str, str] | None = None,
+        remote_analytics_files: dict[str, str] | None = None,
         recorded_calls: list[dict[str, Any]] | None = None,
         fail: bool = False,
     ) -> None:
         self._files = files_to_write or {}
+        self._analytics_files = remote_analytics_files or {}
         self._calls = recorded_calls if recorded_calls is not None else []
         self._fail = fail
 
@@ -101,6 +103,9 @@ class _FakeCrashReportsManager:
 
     async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
         return None
+
+    async def ls(self, path: str = "/", depth: int = 1) -> list[str]:
+        return list(self._analytics_files.keys())
 
     async def pull(
         self,
@@ -120,6 +125,11 @@ class _FakeCrashReportsManager:
             }
         )
         out_dir = Path(out)
+        if entry != "/" and entry in self._analytics_files:
+            (out_dir / Path(entry).name).write_text(
+                self._analytics_files[entry], encoding="utf-8"
+            )
+            return
         for name, content in self._files.items():
             (out_dir / name).write_text(content, encoding="utf-8")
 
@@ -419,3 +429,40 @@ async def test_usb_profile_manifest_merge_and_service_preflight() -> None:
     svc_info = check_windows_apple_usb_service()
     assert "available" in svc_info
     assert "status" in svc_info
+
+
+async def test_usb_pulls_top_three_newest_analytics_logs_readonly() -> None:
+    calls: list[dict[str, Any]] = []
+    remote_analytics = {
+        "/DiagnosticLogs/Analytics-2026-12-10.ips": '{"bug_type": "298"}\n',
+        "/DiagnosticLogs/Analytics-2026-12-12.ips": '{"bug_type": "298"}\n',
+        "/DiagnosticLogs/Analytics-2026-12-14.ips.ca.synced": '{"bug_type": "298"}\n',
+        "/DiagnosticLogs/Analytics-2026-12-16.ips.ca.synced": '{"bug_type": "298"}\n',
+        "/DiagnosticLogs/OtherUnrelated.log": "ignore me",
+    }
+
+    async def one_device() -> list[_FakeMuxDevice]:
+        return [_FakeMuxDevice(serial="00008140-ANLY01", is_usb=True)]
+
+    async def fake_lockdown(**kwargs: Any) -> _FakeLockdownClient:
+        return _FakeLockdownClient(values={"UniqueDeviceID": "00008140-ANLY01"})
+
+    provider = UsbDeviceProvider(
+        list_devices_fn=one_device,
+        lockdown_factory=fake_lockdown,
+        diagnostics_factory=lambda *, lockdown: _FakeDiagnosticsService(),
+        crash_manager_factory=lambda *, lockdown: _FakeCrashReportsManager(
+            remote_analytics_files=remote_analytics,
+            recorded_calls=calls,
+        ),
+        mobile_config_factory=lambda *, lockdown: _FakeMobileConfigService(),
+    )
+
+    snapshot = await provider.collect_snapshot()
+    pulled_names = {log.filename for log in snapshot.analytics_logs}
+    assert pulled_names == {
+        "Analytics-2026-12-16.ips.ca.synced",
+        "Analytics-2026-12-14.ips.ca.synced",
+        "Analytics-2026-12-12.ips",
+    }
+    assert all(call["erase"] is False for call in calls)

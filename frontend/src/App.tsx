@@ -5,6 +5,7 @@ import {
   BookOpen,
   ClipboardCheck,
   FileWarning,
+  GitCompare,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
@@ -12,10 +13,13 @@ import {
   Usb,
 } from "lucide-react";
 import {
+  clearHistory,
   confirmANumber,
   exportReport,
   fetchHealth,
+  fetchHistory,
   fetchScenarios,
+  openSavedReport,
   runScan,
 } from "./api";
 import { VerdictBadge } from "./components/Badge";
@@ -26,6 +30,7 @@ import { IdentityTab } from "./components/IdentityTab";
 import { OverviewTab } from "./components/OverviewTab";
 import { PanicTab } from "./components/PanicTab";
 import { SecurityTab } from "./components/SecurityTab";
+import { SessionCompareTab } from "./components/SessionCompareTab";
 import type {
   BatteryPreset,
   BuyerScoreResult,
@@ -33,11 +38,20 @@ import type {
   ImportedVerificationReport,
   MockScenarioInfo,
   ScanResponse,
+  SessionComparisonEntry,
+  Severity,
   UsbServiceStatus,
   WhCheckResult,
 } from "./types";
 
-type NavTab = "overview" | "identity" | "battery" | "panic" | "security" | "checklist";
+type NavTab =
+  | "overview"
+  | "identity"
+  | "battery"
+  | "panic"
+  | "security"
+  | "checklist"
+  | "compare";
 
 export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>("overview");
@@ -50,6 +64,7 @@ export function App() {
   const [settingsHealthInput, setSettingsHealthInput] = useState("94");
   const [documentedReplacement, setDocumentedReplacement] = useState(false);
   const [scan, setScan] = useState<ScanResponse | null>(null);
+  const [history, setHistory] = useState<SessionComparisonEntry[]>([]);
   const [correlationFindings, setCorrelationFindings] = useState<Finding[]>([]);
   const [lastExportedReport, setLastExportedReport] = useState<{
     filename: string;
@@ -67,6 +82,15 @@ export function App() {
     window.setTimeout(() => {
       setToast((curr) => (curr === message ? null : curr));
     }, 3200);
+  }, []);
+
+  const refreshHistory = useCallback(async () => {
+    try {
+      const res = await fetchHistory();
+      setHistory(res.entries);
+    } catch {
+      // ignore background history sync errors
+    }
   }, []);
 
   const executeScan = useCallback(
@@ -96,13 +120,14 @@ export function App() {
         setScan(result);
         setCorrelationFindings([]);
         setLastExportedReport(null);
+        await refreshHistory();
       } catch (err: unknown) {
         setError(err instanceof Error ? err.message : "Scan failed");
       } finally {
         setLoading(false);
       }
     },
-    [],
+    [refreshHistory],
   );
 
   useEffect(() => {
@@ -165,11 +190,27 @@ export function App() {
     });
   };
 
+  const handleApplyBatteryContext = async (
+    nextHealthPctText: string,
+    nextReplacement: boolean,
+  ) => {
+    setSettingsHealthInput(nextHealthPctText);
+    setDocumentedReplacement(nextReplacement);
+    await executeScan({
+      targetMode: mode,
+      targetScenario: scenarioId,
+      healthPctText: nextHealthPctText,
+      replacement: nextReplacement,
+    });
+    notify("Battery comparison re-evaluated");
+  };
+
   const handleConfirmANumber = async (aNumber: string) => {
     setError(null);
     try {
       const updated = await confirmANumber(aNumber);
       setScan(updated);
+      await refreshHistory();
       notify(
         aNumber
           ? `Confirmed A-number ${aNumber.toUpperCase()}`
@@ -209,6 +250,15 @@ export function App() {
     }
   };
 
+  const handleOpenSavedReport = async (savedPath: string) => {
+    try {
+      await openSavedReport(savedPath, "open");
+      notify(`Opened ${savedPath}`);
+    } catch (err: unknown) {
+      notify(err instanceof Error ? err.message : "Failed to open report");
+    }
+  };
+
   const handleWhResult = (wh: WhCheckResult, updatedScore: BuyerScoreResult | null) => {
     setScan((prev) =>
       prev
@@ -219,11 +269,13 @@ export function App() {
           }
         : prev,
     );
+    void refreshHistory();
     notify("Wh comparison and buyer verdict updated");
   };
 
   const handleScoreUpdate = (score: BuyerScoreResult) => {
     setScan((prev) => (prev ? { ...prev, buyer_score: score } : prev));
+    void refreshHistory();
   };
 
   const handleImportAdded = (
@@ -242,17 +294,63 @@ export function App() {
         buyer_score: updatedScore ?? prev.buyer_score,
       };
     });
+    void refreshHistory();
     notify(`Imported ${report.filename}`);
   };
 
-  const navItems: Array<{ id: NavTab; label: string; icon: React.ReactNode }> = [
+  const handleClearHistory = async () => {
+    try {
+      const res = await clearHistory();
+      setHistory(res.entries);
+      notify("Cleared session comparison history");
+    } catch (err: unknown) {
+      notify(err instanceof Error ? err.message : "Failed to clear history");
+    }
+  };
+
+  const navItems: Array<{
+    id: NavTab;
+    label: string;
+    icon: React.ReactNode;
+    severity?: Severity;
+  }> = [
     { id: "overview", label: "Overview", icon: <Activity size={16} /> },
-    { id: "identity", label: "M1 Identity & Region", icon: <ShieldCheck size={16} /> },
-    { id: "battery", label: "M2 Battery & Wh Lab", icon: <BatteryCharging size={16} /> },
-    { id: "panic", label: "M3 Panic Logs", icon: <FileWarning size={16} /> },
-    { id: "security", label: "M4 Security & MDM", icon: <ShieldAlert size={16} /> },
+    {
+      id: "identity",
+      label: "M1 Identity & Region",
+      icon: <ShieldCheck size={16} />,
+      severity: scan?.region.overall_severity,
+    },
+    {
+      id: "battery",
+      label: "M2 Battery & Wh Lab",
+      icon: <BatteryCharging size={16} />,
+      severity: scan?.battery?.overall_severity,
+    },
+    {
+      id: "panic",
+      label: "M3 Panic Logs",
+      icon: <FileWarning size={16} />,
+      severity: scan?.panic.overall_severity,
+    },
+    {
+      id: "security",
+      label: "M4 Security & MDM",
+      icon: <ShieldAlert size={16} />,
+      severity: scan?.security.overall_severity,
+    },
     { id: "checklist", label: "M5 Checklist & Import", icon: <ClipboardCheck size={16} /> },
+    {
+      id: "compare",
+      label: `Compare (${history.length})`,
+      icon: <GitCompare size={16} />,
+    },
   ];
+
+  const showSettingsPrompt =
+    mode === "usb" &&
+    !settingsHealthInput.trim() &&
+    scan?.battery?.settings_health_source !== "analytics";
 
   return (
     <div className="app-shell">
@@ -279,6 +377,13 @@ export function App() {
                 {item.icon}
                 <span>{item.label}</span>
               </span>
+              {item.severity && (
+                <span
+                  className={`nav-dot nav-dot-${item.severity}`}
+                  title={`Module status: ${item.severity}`}
+                  aria-label={`Status ${item.severity}`}
+                />
+              )}
             </button>
           ))}
         </nav>
@@ -365,34 +470,6 @@ export function App() {
               </select>
             )}
 
-            <label
-              className="device-meta"
-              style={{ gap: 6 }}
-              title="Enter the Maximum Capacity % shown in iPhone Settings -> Battery -> Battery Health & Charging"
-            >
-              <span>Settings %</span>
-              <input
-                type="number"
-                min="1"
-                max="100"
-                placeholder={mode === "usb" ? "Enter %" : "94"}
-                aria-label="Settings Battery Health Percent"
-                className="text-input tabular"
-                style={{ width: 76 }}
-                value={settingsHealthInput}
-                onChange={(e) => setSettingsHealthInput(e.target.value)}
-              />
-            </label>
-
-            <label className="device-meta" style={{ gap: 5, cursor: "pointer" }}>
-              <input
-                type="checkbox"
-                checked={documentedReplacement}
-                onChange={(e) => setDocumentedReplacement(e.target.checked)}
-              />
-              <span>Apple Battery Receipt</span>
-            </label>
-
             <button
               type="button"
               className="btn btn-primary btn-sm"
@@ -412,16 +489,23 @@ export function App() {
         </header>
 
         <main className="content-area">
-          {mode === "usb" && !settingsHealthInput.trim() && (
+          {showSettingsPrompt && (
             <div className="banner banner-info">
               <div>
                 <strong>Settings Battery Health % not entered:</strong> Open{" "}
                 <span className="mono">
                   Settings -&gt; Battery -&gt; Battery Health &amp; Charging
                 </span>{" "}
-                on the iPhone and enter the displayed percentage above, then click{" "}
-                <strong>Scan</strong> to compare against raw AppleSmartBattery capacity.
+                on the iPhone and enter the displayed percentage in{" "}
+                <strong>M2 Battery &amp; Wh Lab</strong> to cross-check raw AppleSmartBattery capacity.
               </div>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setActiveTab("battery")}
+              >
+                Enter in M2 Battery
+              </button>
             </div>
           )}
 
@@ -439,6 +523,9 @@ export function App() {
               onNavigateTab={setActiveTab}
               onExportReport={() => void handleExportReport()}
               exporting={exporting}
+              lastExportedReport={lastExportedReport}
+              onOpenReport={(path) => void handleOpenSavedReport(path)}
+              onNotify={notify}
             />
           )}
 
@@ -459,13 +546,24 @@ export function App() {
               productType={scan.snapshot.identity.product_type}
               battery={scan.battery}
               rawBattery={scan.snapshot.battery}
+              analyticsBattery={scan.analytics_battery ?? null}
+              settingsHealthInput={settingsHealthInput}
+              documentedReplacement={documentedReplacement}
+              applyingContext={loading}
+              onApplyBatteryContext={handleApplyBatteryContext}
               presets={presets}
               whCheck={scan.wh_check}
               onWhCheckResult={handleWhResult}
             />
           )}
 
-          {scan && activeTab === "panic" && <PanicTab panic={scan.panic} />}
+          {scan && activeTab === "panic" && (
+            <PanicTab
+              panic={scan.panic}
+              analyticsLogs={scan.snapshot.analytics_logs ?? []}
+              analyticsBattery={scan.analytics_battery ?? null}
+            />
+          )}
 
           {scan && activeTab === "security" && (
             <SecurityTab
@@ -497,6 +595,10 @@ export function App() {
               lastExportedReport={lastExportedReport}
               onNotify={notify}
             />
+          )}
+
+          {activeTab === "compare" && (
+            <SessionCompareTab entries={history} onClearHistory={handleClearHistory} />
           )}
         </main>
       </div>

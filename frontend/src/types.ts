@@ -50,7 +50,21 @@ export interface RawBatteryTelemetry {
   external_connected: boolean | null;
   serial: string;
   manufacture_date: string | null;
+  cell_disconnect_count?: number | null;
+  total_operating_hours?: number | null;
+  lifetime_max_temp_c?: number | null;
+  lifetime_min_temp_c?: number | null;
+  lifetime_max_voltage_mv?: number | null;
+  lifetime_min_voltage_mv?: number | null;
+  adapter_watts?: number | null;
+  gas_gauge_firmware?: string;
   captured_at: string;
+}
+
+export interface RawCrashLog {
+  filename: string;
+  content: string;
+  modified_at?: string | null;
 }
 
 export interface ConfigurationProfile {
@@ -72,6 +86,7 @@ export interface DeviceSnapshot {
   identity: DeviceIdentity;
   battery: RawBatteryTelemetry | null;
   profiles: ConfigurationProfile[];
+  analytics_logs?: RawCrashLog[];
   warnings: string[];
 }
 
@@ -79,6 +94,7 @@ export interface RegionAssessment {
   overall_severity: Severity;
   product_family: string;
   a_number: string;
+  a_number_source?: "lockdown" | "inferred" | "manual" | "missing";
   a_number_region: string;
   sim_hardware: string;
   region_code: string;
@@ -87,6 +103,7 @@ export interface RegionAssessment {
   model_prefix_code: string;
   model_prefix_label: string;
   device_color_name: string;
+  storage_tier_gb?: number | null;
   findings: Finding[];
   check_coverage_url: string;
   trcsl_sms_number: string;
@@ -103,6 +120,7 @@ export interface BatteryAssessment {
   raw_ratio_pct: number | null;
   effective_real_health_pct: number | null;
   settings_health_pct: number | null;
+  settings_health_source?: "manual" | "analytics" | "none";
   settings_gap_pct: number | null;
   cycle_count: number | null;
   voltage_mv: number | null;
@@ -111,6 +129,38 @@ export interface BatteryAssessment {
   temperature_c: number | null;
   state_of_charge_pct: number | null;
   manufacture_date: string | null;
+  cell_disconnect_count?: number | null;
+  total_operating_hours?: number | null;
+  lifetime_max_temp_c?: number | null;
+  lifetime_min_temp_c?: number | null;
+  lifetime_max_voltage_mv?: number | null;
+  lifetime_min_voltage_mv?: number | null;
+  adapter_watts?: number | null;
+  gas_gauge_firmware?: string;
+  findings: Finding[];
+}
+
+export interface AnalyticsBatterySnapshot {
+  filename: string;
+  log_date: string | null;
+  max_capacity_pct: number | null;
+  nominal_charge_capacity_mah: number | null;
+  maximum_fcc_mah: number | null;
+  apple_raw_max_capacity_mah: number | null;
+  design_capacity_mah: number | null;
+  cycle_count: number | null;
+  avg_temp_c: number | null;
+  max_temp_c: number | null;
+  min_temp_c: number | null;
+  daily_max_soc: number | null;
+  daily_min_soc: number | null;
+}
+
+export interface AnalyticsBatteryAssessment {
+  overall_severity: Severity;
+  log_count: number;
+  latest: AnalyticsBatterySnapshot | null;
+  history: AnalyticsBatterySnapshot[];
   findings: Finding[];
 }
 
@@ -239,11 +289,32 @@ export interface ScanResponse {
   snapshot: DeviceSnapshot;
   region: RegionAssessment;
   battery: BatteryAssessment | null;
+  analytics_battery?: AnalyticsBatteryAssessment | null;
   wh_check: WhCheckResult | null;
   panic: PanicAssessment;
   security: SecurityAssessment;
   buyer_score: BuyerScoreResult;
   imports: ImportedVerificationReport[];
+}
+
+export interface SessionComparisonEntry {
+  id: string;
+  scanned_at: string;
+  source_mode: string;
+  product_family: string;
+  a_number: string;
+  region_code: string;
+  storage_tier_gb: number | null;
+  serial_number: string;
+  serial_suffix: string;
+  real_battery_pct: number | null;
+  cycle_count: number | null;
+  cell_disconnect_count: number | null;
+  total_operating_hours: number | null;
+  panic_full_total: number;
+  is_supervised: boolean;
+  score: number;
+  verdict: BuyerVerdict;
 }
 
 export interface MockScenarioInfo {

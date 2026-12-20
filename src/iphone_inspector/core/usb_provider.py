@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
+import re
 import sys
 import tempfile
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
@@ -20,6 +22,11 @@ from iphone_inspector.core.models import (
 )
 
 MAX_PULLED_LOG_BYTES = 5 * 1024 * 1024
+MAX_ANALYTICS_LOGS = 3
+_ANALYTICS_FILENAME_PATTERN = re.compile(
+    r"^Analytics-\d{4}-\d{2}-\d{2}.*\.ips(?:\.ca\.synced)?$",
+    re.IGNORECASE,
+)
 
 
 def _default_list_devices() -> Awaitable[list[Any]]:
@@ -252,12 +259,21 @@ class UsbDeviceProvider:
                 payload = merged
         return normalize_battery_payload(payload if isinstance(payload, Mapping) else {})
 
-    async def _read_crash_logs(self, client: Any) -> list[RawCrashLog]:
+    async def _read_crash_and_analytics_logs(
+        self, client: Any
+    ) -> tuple[list[RawCrashLog], list[RawCrashLog]]:
         from iphone_inspector.analyzers.panic import build_safe_crash_pull_kwargs
 
-        logs: list[RawCrashLog] = []
+        crash_logs: list[RawCrashLog] = []
+        analytics_logs: list[RawCrashLog] = []
         with tempfile.TemporaryDirectory(prefix="iphone-inspector-crash-") as tmp_dir:
-            pull_kwargs = build_safe_crash_pull_kwargs(tmp_dir)
+            root = Path(tmp_dir)
+            crash_dir = root / "crash"
+            analytics_dir = root / "analytics"
+            crash_dir.mkdir(parents=True, exist_ok=True)
+            analytics_dir.mkdir(parents=True, exist_ok=True)
+
+            pull_kwargs = build_safe_crash_pull_kwargs(crash_dir)
             if pull_kwargs.get("erase") is not False:
                 raise AssertionError("CrashReportsManager.pull erase flag must be False")
             pull_kwargs["progress_bar"] = False
@@ -265,21 +281,65 @@ class UsbDeviceProvider:
             async with self._crash_manager_factory(lockdown=client) as crash_mgr:
                 await crash_mgr.pull(**pull_kwargs)
 
-            root = Path(tmp_dir)
-            for file_path in sorted(root.rglob("*")):
+                ls_fn: Any = getattr(crash_mgr, "ls", None)
+                if ls_fn is not None and callable(ls_fn):
+                    try:
+                        maybe_entries: Any = ls_fn("/", depth=2)
+                        entries: Any = (
+                            await maybe_entries
+                            if inspect.isawaitable(maybe_entries)
+                            else maybe_entries
+                        )
+                        matched_entries = [
+                            str(entry)
+                            for entry in entries
+                            if _ANALYTICS_FILENAME_PATTERN.match(Path(str(entry)).name)
+                        ]
+                        matched_entries.sort(
+                            key=lambda p: Path(p).name, reverse=True
+                        )
+                        for entry in matched_entries[:MAX_ANALYTICS_LOGS]:
+                            await crash_mgr.pull(
+                                out=str(analytics_dir),
+                                entry=entry,
+                                erase=False,
+                                progress_bar=False,
+                            )
+                    except Exception:
+                        analytics_logs = []
+
+            for file_path in sorted(crash_dir.rglob("*")):
                 if not file_path.is_file():
                     continue
                 if file_path.stat().st_size > MAX_PULLED_LOG_BYTES:
                     continue
                 content = file_path.read_text(encoding="utf-8", errors="replace")
-                logs.append(
+                crash_logs.append(
                     RawCrashLog(
                         filename=file_path.name,
                         content=content,
                         source="usb",
                     )
                 )
-        return logs
+
+            for file_path in sorted(analytics_dir.rglob("*")):
+                if not file_path.is_file():
+                    continue
+                if file_path.stat().st_size > MAX_PULLED_LOG_BYTES:
+                    continue
+                content = file_path.read_text(encoding="utf-8", errors="replace")
+                analytics_logs.append(
+                    RawCrashLog(
+                        filename=file_path.name,
+                        content=content,
+                        source="usb",
+                    )
+                )
+        return crash_logs, analytics_logs
+
+    async def _read_crash_logs(self, client: Any) -> list[RawCrashLog]:
+        crash_logs, _ = await self._read_crash_and_analytics_logs(client)
+        return crash_logs
 
     async def _read_profiles(self, client: Any) -> list[ConfigurationProfile]:
         from iphone_inspector.analyzers.security import normalize_profile_payload
@@ -356,8 +416,9 @@ class UsbDeviceProvider:
                 warnings.append(f"Battery telemetry unavailable: {exc}")
 
             crash_logs: list[RawCrashLog] = []
+            analytics_logs: list[RawCrashLog] = []
             try:
-                crash_logs = await self._read_crash_logs(client)
+                crash_logs, analytics_logs = await self._read_crash_and_analytics_logs(client)
             except Exception as exc:
                 warnings.append(f"Crash report pull unavailable: {exc}")
 
@@ -374,6 +435,7 @@ class UsbDeviceProvider:
             identity=identity,
             battery=battery,
             crash_logs=crash_logs,
+            analytics_logs=analytics_logs,
             profiles=profiles,
             warnings=warnings,
         )

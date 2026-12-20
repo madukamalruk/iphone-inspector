@@ -10,6 +10,7 @@ from pathlib import Path
 from jinja2 import Environment, select_autoescape
 from pydantic import BaseModel, Field
 
+from iphone_inspector.analyzers.analytics_battery import AnalyticsBatteryAssessment
 from iphone_inspector.analyzers.battery import BatteryAssessment, WhCheckResult
 from iphone_inspector.analyzers.importers import ImportedVerificationReport
 from iphone_inspector.analyzers.panic import PanicAssessment
@@ -79,6 +80,7 @@ class InspectionReportBundle(BaseModel):
     snapshot: DeviceSnapshot
     region: RegionAssessment
     battery: BatteryAssessment | None = None
+    analytics_battery: AnalyticsBatteryAssessment | None = None
     wh_check: WhCheckResult | None = None
     panic: PanicAssessment
     security: SecurityAssessment

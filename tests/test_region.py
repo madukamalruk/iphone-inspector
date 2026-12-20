@@ -29,6 +29,7 @@ def _make_identity(
     is_supervised: bool = False,
     carrier_lock_hint: str = "Unlocked / No Carrier Restriction Flag",
     activation_state: str = "Activated",
+    total_disk_capacity_bytes: int | None = 256 * 1024**3,
 ) -> DeviceIdentity:
     return DeviceIdentity(
         udid="00008140-0000000000000001",
@@ -41,7 +42,7 @@ def _make_identity(
         serial_number="MOCKAU16PRO01",
         imei=imei,
         imei2="350000000000027",
-        total_disk_capacity_bytes=256 * 1024**3,
+        total_disk_capacity_bytes=total_disk_capacity_bytes,
         device_color="Desert Titanium",
         product_version="18.3.1",
         build_version="22D72",
@@ -307,3 +308,56 @@ def test_zaa_and_bare_region_and_prefix_and_color_and_manual_anumber() -> None:
         )
     )
     assert iphone16_us.overall_severity == Severity.AVOID
+
+
+def test_auto_anumber_inference_and_storage_tier_checks() -> None:
+    inferred_16pro = evaluate_region_and_identity(
+        _make_identity(
+            product_type="iPhone17,1",
+            regulatory_model_number="",
+            region_info="X/A",
+            model_number="MYNL3X/A",
+            total_disk_capacity_bytes=256 * 1024**3,
+        )
+    )
+    assert inferred_16pro.a_number == "A3293"
+    assert inferred_16pro.a_number_source == "inferred"
+    assert inferred_16pro.storage_tier_gb == 256
+    assert inferred_16pro.overall_severity == Severity.PASS
+
+    inferred_13 = evaluate_region_and_identity(
+        _make_identity(
+            product_type="iPhone14,5",
+            marketing_name="iPhone 13",
+            regulatory_model_number="",
+            region_info="LL/A",
+            model_number="MLMT3LL/A",
+            total_disk_capacity_bytes=128 * 1000**3,
+        )
+    )
+    assert inferred_13.a_number == "A2482"
+    assert inferred_13.a_number_source == "inferred"
+    assert inferred_13.storage_tier_gb == 128
+
+    for guarded in ("ZP/A", "ZA/A"):
+        guarded_res = evaluate_region_and_identity(
+            _make_identity(
+                product_type="iPhone17,1",
+                regulatory_model_number="",
+                region_info=guarded,
+                model_number=f"MYNG3{guarded}",
+            )
+        )
+        assert guarded_res.a_number == ""
+        assert guarded_res.a_number_source == "missing"
+
+    weird_nand = evaluate_region_and_identity(
+        _make_identity(
+            product_type="iPhone17,1",
+            regulatory_model_number="A3293",
+            region_info="X/A",
+            total_disk_capacity_bytes=180 * 1000**3,
+        )
+    )
+    assert weird_nand.storage_tier_gb == 180
+    assert any(f.code == "STORAGE_CAPACITY_UNUSUAL" for f in weird_nand.findings)

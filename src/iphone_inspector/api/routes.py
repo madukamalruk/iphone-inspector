@@ -17,6 +17,10 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from iphone_inspector import APP_NAME, READ_ONLY_MODE, __version__
+from iphone_inspector.analyzers.analytics_battery import (
+    AnalyticsBatteryAssessment,
+    analyze_analytics_battery_logs,
+)
 from iphone_inspector.analyzers.battery import (
     BATTERY_PRESETS,
     BatteryAssessment,
@@ -72,11 +76,34 @@ class ScanResponse(BaseModel):
     snapshot: DeviceSnapshot
     region: RegionAssessment
     battery: BatteryAssessment | None
+    analytics_battery: AnalyticsBatteryAssessment
     wh_check: WhCheckResult | None
     panic: PanicAssessment
     security: SecurityAssessment
     buyer_score: BuyerScoreResult
     imports: list[ImportedVerificationReport] = Field(default_factory=list)
+
+
+class SessionComparisonEntry(BaseModel):
+    """Compact summary of an inspected device stored in-memory for shop comparison."""
+
+    id: str
+    scanned_at: datetime
+    source_mode: Literal["usb", "demo", "import"]
+    product_family: str
+    a_number: str
+    region_code: str
+    storage_tier_gb: int | None = None
+    serial_number: str
+    serial_suffix: str
+    real_battery_pct: float | None = None
+    cycle_count: int | None = None
+    cell_disconnect_count: int | None = None
+    total_operating_hours: float | None = None
+    panic_full_total: int = 0
+    is_supervised: bool = False
+    score: int
+    verdict: str
 
 
 class WhCheckRequest(BaseModel):
@@ -164,6 +191,7 @@ class InspectorService:
         self.active_snapshot: DeviceSnapshot | None = None
         self.active_region: RegionAssessment | None = None
         self.active_battery: BatteryAssessment | None = None
+        self.active_analytics_battery: AnalyticsBatteryAssessment | None = None
         self.active_wh_check: WhCheckResult | None = None
         self.active_panic: PanicAssessment | None = None
         self.active_security: SecurityAssessment | None = None
@@ -171,9 +199,12 @@ class InspectorService:
         self.correlation_findings: list[Finding] = []
         self.manual_statuses: dict[str, ChecklistStatus] = {}
         self.active_score: BuyerScoreResult | None = None
+        self.session_history: list[SessionComparisonEntry] = []
 
     def _recompute_score(self) -> BuyerScoreResult:
         extra: list[Finding] = list(self.correlation_findings)
+        if self.active_analytics_battery is not None:
+            extra.extend(self.active_analytics_battery.findings)
         for imp in self.active_imports:
             extra.extend(imp.findings)
         self.active_score = compute_buyer_score(
@@ -187,9 +218,81 @@ class InspectorService:
         )
         return self.active_score
 
+    def _sync_latest_history(self) -> None:
+        if not self.session_history or self.active_score is None or self.active_region is None:
+            return
+        last = self.session_history[-1]
+        if (
+            self.active_snapshot is not None
+            and last.serial_number == self.active_snapshot.identity.serial_number
+        ):
+            self.session_history[-1] = last.model_copy(
+                update={
+                    "a_number": self.active_region.a_number,
+                    "score": self.active_score.score,
+                    "verdict": self.active_score.verdict,
+                }
+            )
+
+    def _record_session_entry(self) -> None:
+        if (
+            self.active_snapshot is None
+            or self.active_region is None
+            or self.active_panic is None
+            or self.active_score is None
+        ):
+            return
+        serial = self.active_snapshot.identity.serial_number.strip()
+        suffix = serial[-4:] if len(serial) >= 4 else serial
+        stamp = self.active_snapshot.captured_at.strftime("%H%M%S")
+        entry = SessionComparisonEntry(
+            id=f"{len(self.session_history) + 1}-{stamp}",
+            scanned_at=self.active_snapshot.captured_at,
+            source_mode=self.active_snapshot.source_mode,
+            product_family=self.active_region.product_family,
+            a_number=self.active_region.a_number,
+            region_code=self.active_region.region_code,
+            storage_tier_gb=self.active_region.storage_tier_gb,
+            serial_number=serial,
+            serial_suffix=suffix,
+            real_battery_pct=(
+                self.active_battery.effective_real_health_pct
+                if self.active_battery
+                else None
+            ),
+            cycle_count=self.active_battery.cycle_count if self.active_battery else None,
+            cell_disconnect_count=(
+                self.active_battery.cell_disconnect_count
+                if self.active_battery
+                else None
+            ),
+            total_operating_hours=(
+                self.active_battery.total_operating_hours
+                if self.active_battery
+                else None
+            ),
+            panic_full_total=self.active_panic.panic_full_total,
+            is_supervised=self.active_region.is_supervised,
+            score=self.active_score.score,
+            verdict=self.active_score.verdict,
+        )
+        self.session_history = [
+            existing
+            for existing in self.session_history
+            if not (
+                serial
+                and existing.serial_number == serial
+                and existing.source_mode == entry.source_mode
+            )
+        ]
+        self.session_history.append(entry)
+        if len(self.session_history) > 25:
+            del self.session_history[:-25]
+
     def _build_scan_response(self) -> ScanResponse:
         assert self.active_snapshot is not None
         assert self.active_region is not None
+        assert self.active_analytics_battery is not None
         assert self.active_panic is not None
         assert self.active_security is not None
         assert self.active_score is not None
@@ -197,6 +300,7 @@ class InspectorService:
             snapshot=self.active_snapshot,
             region=self.active_region,
             battery=self.active_battery,
+            analytics_battery=self.active_analytics_battery,
             wh_check=self.active_wh_check,
             panic=self.active_panic,
             security=self.active_security,
@@ -236,10 +340,21 @@ class InspectorService:
         region = evaluate_region_and_identity(
             snapshot.identity, manual_a_number=req.manual_a_number
         )
+        analytics_battery = analyze_analytics_battery_logs(
+            snapshot.analytics_logs,
+            live_battery=snapshot.battery,
+            documented_replacement=req.documented_replacement,
+        )
+        analytics_pct = (
+            analytics_battery.latest.max_capacity_pct
+            if analytics_battery.latest is not None
+            else None
+        )
         battery = (
             analyze_battery(
                 snapshot.battery,
                 settings_health_pct=req.settings_health_pct,
+                analytics_max_capacity_pct=analytics_pct,
                 first_use_date=snapshot.identity.first_use_date,
                 documented_replacement=req.documented_replacement,
             )
@@ -260,12 +375,14 @@ class InspectorService:
         self.active_snapshot = snapshot
         self.active_region = region
         self.active_battery = battery
+        self.active_analytics_battery = analytics_battery
         self.active_wh_check = None
         self.active_panic = panic
         self.active_security = security
         self.active_imports = []
         self.correlation_findings = []
         self._recompute_score()
+        self._record_session_entry()
         return self._build_scan_response()
 
     def confirm_a_number(self, req: ManualANumberRequest) -> ScanResponse:
@@ -284,6 +401,7 @@ class InspectorService:
             manual_a_number=req.a_number,
         )
         self._recompute_score()
+        self._sync_latest_history()
         return self._build_scan_response()
 
     def run_wh_check(self, req: WhCheckRequest) -> WhCheckResponse:
@@ -313,6 +431,7 @@ class InspectorService:
 
         self.active_wh_check = result
         score = self._recompute_score() if self.active_snapshot is not None else None
+        self._sync_latest_history()
         return WhCheckResponse(wh_check=result, buyer_score=score)
 
     def import_artifact(self, req: ImportRequest) -> ImportResponse:
@@ -327,6 +446,7 @@ class InspectorService:
             corr = correlate_import_with_snapshot(report, self.active_snapshot)
             self.correlation_findings.extend(corr)
         score = self._recompute_score() if self.active_snapshot is not None else None
+        self._sync_latest_history()
         return ImportResponse(
             report=report,
             correlation_findings=corr,
@@ -335,7 +455,9 @@ class InspectorService:
 
     def update_checklist(self, req: ChecklistScoreRequest) -> BuyerScoreResult:
         self.manual_statuses.update(req.manual_statuses)
-        return self._recompute_score()
+        score = self._recompute_score()
+        self._sync_latest_history()
+        return score
 
     def export_report(self, req: ReportExportRequest) -> ReportExportResponse:
         if (
@@ -354,6 +476,7 @@ class InspectorService:
             snapshot=self.active_snapshot,
             region=self.active_region,
             battery=self.active_battery,
+            analytics_battery=self.active_analytics_battery,
             wh_check=self.active_wh_check,
             panic=self.active_panic,
             security=self.active_security,
@@ -592,6 +715,17 @@ def build_api_router() -> APIRouter:
     ) -> dict[str, str]:
         svc = _get_service(request)
         return svc.open_saved_report(body)
+
+    @router.get("/history")
+    async def get_history(request: Request) -> dict[str, Any]:
+        svc = _get_service(request)
+        return {"entries": [entry.model_dump() for entry in svc.session_history]}
+
+    @router.delete("/history")
+    async def clear_history(request: Request) -> dict[str, Any]:
+        svc = _get_service(request)
+        svc.session_history.clear()
+        return {"entries": []}
 
     @router.get("/credits")
     async def credits() -> dict[str, Any]:

@@ -28,6 +28,13 @@ function fallbackCopy(text: string): boolean {
   return copied;
 }
 
+const SOURCE_LABELS: Record<string, { label: string; badge: string }> = {
+  lockdown: { label: "Lockdown", badge: "badge-PASS" },
+  manual: { label: "Confirmed", badge: "badge-PASS" },
+  inferred: { label: "Inferred", badge: "badge-INFO" },
+  missing: { label: "Missing", badge: "badge-CAUTION" },
+};
+
 export function IdentityTab({ identity, region, onConfirmANumber, onNotify }: Props) {
   const [manualANumber, setManualANumber] = useState(region.a_number || "");
   const [confirming, setConfirming] = useState(false);
@@ -83,7 +90,12 @@ export function IdentityTab({ identity, region, onConfirmANumber, onNotify }: Pr
           <div className="kv-row">
             <span className="kv-label">Regulatory A-Number</span>
             <span className="kv-value mono">
-              {region.a_number || "N/A"} — {region.a_number_region}
+              {region.a_number || "N/A"} — {region.a_number_region}{" "}
+              {region.a_number_source && SOURCE_LABELS[region.a_number_source] && (
+                <span className={`badge ${SOURCE_LABELS[region.a_number_source].badge}`}>
+                  {SOURCE_LABELS[region.a_number_source].label}
+                </span>
+              )}
             </span>
           </div>
           <div className="kv-row">
@@ -123,9 +135,11 @@ export function IdentityTab({ identity, region, onConfirmANumber, onNotify }: Pr
           <div className="kv-row">
             <span className="kv-label">Storage &amp; Color</span>
             <span className="kv-value">
-              {identity.total_disk_capacity_bytes
-                ? `${Math.round(identity.total_disk_capacity_bytes / 1024 ** 3)} GB`
-                : "N/A"}{" "}
+              {region.storage_tier_gb
+                ? `${region.storage_tier_gb} GB`
+                : identity.total_disk_capacity_bytes
+                  ? `${Math.round(identity.total_disk_capacity_bytes / 1024 ** 3)} GB`
+                  : "N/A"}{" "}
               · {region.device_color_name || identity.device_color || "N/A"}
             </span>
           </div>

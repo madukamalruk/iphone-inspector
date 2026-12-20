@@ -414,3 +414,41 @@ def test_normalize_battery_sanitizes_binary_bytes_and_modern_mfg_date() -> None:
     assert telemetry.manufacture_date is None
     assert _decode_manufacture_date(54083103764787) == date(2023, 4, 1)
     assert _decode_manufacture_date(61784013680697) is None
+
+
+def test_lifetime_data_disconnect_operating_hours_and_analytics_fallback() -> None:
+    raw = {
+        "DesignCapacity": 3582,
+        "NominalChargeCapacity": 2865,
+        "AppleRawMaxCapacity": 2865,
+        "CycleCount": 4,
+        "BatteryCellDisconnectCount": 2,
+        "AdapterDetails": {"Watts": 20},
+        "BatteryData": {
+            "GasGaugeFirmwareVersion": "GGv3.1",
+            "LifetimeData": {
+                "TotalOperatingTime": 5200,  # 5200 hours
+                "MaximumTemperature": 41,
+                "MinimumTemperature": 18,
+                "MaximumPackVoltage": 4450,
+                "MinimumPackVoltage": 3100,
+            },
+        },
+    }
+    telemetry = normalize_battery_payload(raw)
+    assert telemetry.cell_disconnect_count == 2
+    assert telemetry.total_operating_hours == pytest.approx(5200.0, abs=0.5)
+    assert telemetry.adapter_watts == 20.0
+    assert telemetry.gas_gauge_firmware == "GGv3.1"
+
+    assessment = analyze_battery(
+        telemetry,
+        settings_health_pct=None,
+        analytics_max_capacity_pct=96.0,
+    )
+    assert assessment.settings_health_source == "analytics"
+    assert assessment.settings_health_pct == 96.0
+    codes = {f.code for f in assessment.findings}
+    assert "BATTERY_CELL_DISCONNECT_DETECTED" in codes
+    assert "BATTERY_OPERATING_HOURS_CYCLE_MISMATCH" in codes
+    assert "BATTERY_SETTINGS_GAP_BOOST" in codes

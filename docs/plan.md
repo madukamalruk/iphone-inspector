@@ -122,6 +122,17 @@
 
 ---
 
+### Slice 10 — v1.2 Auto A-Number, No-Meter Battery Forensics, Session Compare & UI Polish (`~60 min`)
+- **Goal:** Eliminate unnecessary `A_NUMBER_MISSING` cautions via safe `(ProductType, RegionInfo)` inference, add laptop-only battery verification (`Analytics-*.ips*` cross-check, `LifetimeData`/`BatteryCellDisconnectCount`, live USB coulomb-counter), add Session Compare, and polish the Operate-mode UI.
+- **Tasks:**
+  - [x] Extend `models.py`, `region.py` (auto A-number inference keeping `ZP/A`/`ZA/A` guarded + storage tier check), `battery.py` (`LifetimeData` & disconnect count), and add `analyzers/analytics_battery.py` (`Analytics-*.ips*` parser & multi-day boost detector).
+  - [x] Wire USB `Analytics-*.ips*` pull (`erase=False`), enrich `mock_provider.py`, add `analytics_ips` support to `importers.py`, add `/api/history` session comparison, and update `report.html.j2`.
+  - [x] Polish Operate-mode frontend (`styles.css`, `App.tsx`, `OverviewTab.tsx`, `IdentityTab.tsx`, `BatteryTab.tsx`, `LiveTelemetryChart.tsx` coulomb counter, `PanicTab.tsx`, `SessionCompareTab.tsx`).
+  - [x] Run full test suite (`ruff`, `pyright`, `pytest -v`, `tsc --noEmit`, `vite build`), live browser subagent audit, and PyInstaller `--onedir` `.exe` verification, then commit locally.
+- **Verification Check:** All unit/API/UI/browser checks pass with zero console errors, rebuilt `.exe` passes `--demo --smoke-test` and non-demo USB `/api/scan` probe.
+
+---
+
 ## Candidate Project Skills (Earned Only)
 *Create `.agents/skills/<name>/SKILL.md` only after the pattern repeats twice:*
 - `add-panic-signature` — Adding/verifying new `.ips` panic fixtures and signature rules.
