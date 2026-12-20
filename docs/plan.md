@@ -55,10 +55,10 @@
 - **Goal:** Audit iOS configuration profiles/STIX2 IOCs, import external 3uTools/iMazing reports, and compute the weighted 100-point buyer score.
 - **Files touched:** `src/iphone_inspector/analyzers/security.py`, `src/iphone_inspector/analyzers/importers.py`, `src/iphone_inspector/analyzers/scoring.py`, `tests/test_security.py`, `tests/test_importers.py`, `tests/test_scoring.py`.
 - **Tasks:**
-  - [ ] Implement `analyzers/security.py` to flag MDM, VPN/DNS proxies, user-installed root CAs, and optional user-supplied STIX2 IOC matches.
-  - [ ] Implement `analyzers/importers.py` for `.ips` files, 3uTools verification exports (`.txt`/`.html`/`.json`), and iMazing battery exports (`.csv`/`.json`).
-  - [ ] Implement `analyzers/scoring.py` unifying USB checks + manual 30-min checklist toggles into `0–100` score + `BUY` / `NEGOTIATE` / `WALK_AWAY`.
-  - [ ] Write full unit tests for all three modules.
+  - [x] Implement `analyzers/security.py` to flag MDM, VPN/DNS proxies, user-installed root CAs, and optional user-supplied STIX2 IOC matches.
+  - [x] Implement `analyzers/importers.py` for `.ips` files, 3uTools verification exports (`.txt`/`.html`/`.json`), and iMazing battery exports (`.csv`/`.json`).
+  - [x] Implement `analyzers/scoring.py` unifying USB checks + manual 30-min checklist toggles into `0–100` score + `BUY` / `NEGOTIATE` / `WALK_AWAY`.
+  - [x] Write full unit tests for all three modules.
 - **Verification Check:** `pytest -v; pyright src tests; ruff check src tests`.
 
 ---
