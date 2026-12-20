@@ -391,3 +391,26 @@ def test_iphone_12_13_14_presets_and_centikelvin_bytes_mfg() -> None:
     telemetry = normalize_battery_payload(raw)
     assert telemetry.temperature_c == pytest.approx(25.0, abs=0.1)
     assert telemetry.manufacture_date == date(2023, 5, 14)
+
+
+def test_normalize_battery_sanitizes_binary_bytes_and_modern_mfg_date() -> None:
+    from iphone_inspector.analyzers.battery import _decode_manufacture_date
+
+    raw = {
+        "DesignCapacity": 3208,
+        "NominalChargeCapacity": 3134,
+        "ManufacturerData": b"\xff\xfe\x80\x00\xab\xcd",
+        "BatteryData": {
+            "ManufactureDate": 61784013680697,
+            "MfgData": b"GWL321435F9\xff\x00\x00",
+            "RaTableRaw": [b"\x81\x82\xff\xfe"],
+        },
+        "ChargerData": {"ChargerStatus": b"\x00\xff\xfe"},
+    }
+    telemetry = normalize_battery_payload(raw)
+    # Must serialize cleanly to JSON without PydanticSerializationError on binary bytes.
+    dumped = telemetry.model_dump_json()
+    assert "<bytes:" in dumped
+    assert telemetry.manufacture_date is None
+    assert _decode_manufacture_date(54083103764787) == date(2023, 4, 1)
+    assert _decode_manufacture_date(61784013680697) is None

@@ -284,3 +284,26 @@ def test_zaa_and_bare_region_and_prefix_and_color_and_manual_anumber() -> None:
         )
     )
     assert iphone13.product_family == "iPhone 13"
+
+    iphone13_us = evaluate_region_and_identity(
+        _make_identity(
+            product_type="iPhone14,5",
+            marketing_name="iPhone 13",
+            regulatory_model_number="A2482",
+            region_info="LL/A",
+            model_number="MLA43",
+        )
+    )
+    assert iphone13_us.overall_severity == Severity.INFO
+    assert any(f.code == "REGION_US_LLA_LEGACY_SIM" for f in iphone13_us.findings)
+
+    iphone16_us = evaluate_region_and_identity(
+        _make_identity(
+            product_type="iPhone17,1",
+            marketing_name="iPhone 16 Pro",
+            regulatory_model_number="A3083",
+            region_info="LL/A",
+            model_number="MYN83LL/A",
+        )
+    )
+    assert iphone16_us.overall_severity == Severity.AVOID

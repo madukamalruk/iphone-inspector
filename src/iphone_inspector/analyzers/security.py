@@ -14,6 +14,7 @@ from iphone_inspector.core.models import (
     Finding,
     RawCrashLog,
     Severity,
+    sanitize_plist_for_json,
     worst_severity,
 )
 
@@ -96,6 +97,7 @@ def normalize_profile_payload(raw: Mapping[str, Any]) -> ConfigurationProfile:
         for pt in lowered_types
     )
 
+    sanitized_raw = sanitize_plist_for_json(raw)
     return ConfigurationProfile(
         identifier=identifier,
         display_name=display_name,
@@ -106,7 +108,7 @@ def normalize_profile_payload(raw: Mapping[str, Any]) -> ConfigurationProfile:
         is_managed=is_managed,
         has_root_ca=has_root_ca,
         has_vpn_or_dns=has_vpn_or_dns,
-        raw_payload=dict(raw),
+        raw_payload=sanitized_raw if isinstance(sanitized_raw, dict) else {},
     )
 
 

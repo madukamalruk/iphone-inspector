@@ -2,12 +2,29 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import date, datetime
 from enum import StrEnum
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
+
+
+def sanitize_plist_for_json(value: Any) -> Any:
+    """Recursively convert Apple plist values (bytes, dates, sets) into JSON-safe types."""
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        raw = bytes(value)
+        preview = raw[:16].hex()
+        return f"<bytes:{len(raw)}:{preview}>"
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    if isinstance(value, Mapping):
+        return {str(k): sanitize_plist_for_json(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [sanitize_plist_for_json(item) for item in value]
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    return str(value)
 
 
 class Severity(StrEnum):

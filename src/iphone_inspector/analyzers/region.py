@@ -613,6 +613,25 @@ def evaluate_region_and_identity(
     if region_code in {"ZP/A", "ZA/A"}:
         region_name, hk_sg_finding = _evaluate_hk_sg_region(region_code, a_number)
         findings.append(hk_sg_finding)
+    elif region_code == "LL/A" and identity.product_type.startswith(("iPhone13,", "iPhone14,")):
+        region_name = "United States (Legacy Physical SIM)"
+        findings.append(
+            Finding(
+                code="REGION_US_LLA_LEGACY_SIM",
+                module="M1",
+                severity=Severity.INFO,
+                title="US LL/A (iPhone 12/13 series) includes factory nano-SIM + eSIM",
+                detail=(
+                    "US iPhone 12 and 13 models shipped with a physical nano-SIM tray and "
+                    "eSIM (only iPhone 14 and newer are eSIM-only in the US). Still verify "
+                    "Settings -> General -> About -> Carrier Lock reads 'No SIM restrictions'."
+                ),
+                evidence={
+                    "region_code": region_code,
+                    "product_type": identity.product_type,
+                },
+            )
+        )
     elif region_code in _SPECIFIC_REGION_SPECS:
         spec = _SPECIFIC_REGION_SPECS[region_code]
         region_name = spec.region_name

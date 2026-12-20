@@ -295,7 +295,7 @@ def test_api_sse_emits_frozen_telemetry_warning_over_persistent_usb_stream(
             interval_s: float = 1.0,
             max_events: int | None = None,
         ):
-            for _ in range(max_events or 5):
+            for _ in range(max_events or 20):
                 yield await self.get_battery_telemetry(udid)
 
         async def pull_crash_logs(self, udid: str | None = None) -> list[RawCrashLog]:
@@ -321,7 +321,7 @@ def test_api_sse_emits_frozen_telemetry_warning_over_persistent_usb_stream(
     client = TestClient(app)
     with client.stream(
         "GET",
-        "/api/telemetry/stream?mode=usb&interval_s=0.02&max_events=5",
+        "/api/telemetry/stream?mode=usb&interval_s=0.02&max_events=20",
         headers=_headers(),
     ) as stream_res:
         assert stream_res.status_code == 200
@@ -330,6 +330,7 @@ def test_api_sse_emits_frozen_telemetry_warning_over_persistent_usb_stream(
             for line in stream_res.iter_lines()
             if line.startswith("data:")
         ]
-    assert len(events) == 5
+    assert len(events) == 20
     assert events[0]["frozen_warning"] is None
-    assert events[4]["frozen_warning"]["code"] == "BATTERY_TELEMETRY_FROZEN"
+    assert events[18]["frozen_warning"] is None
+    assert events[19]["frozen_warning"]["code"] == "BATTERY_TELEMETRY_FROZEN"

@@ -13,6 +13,7 @@ from iphone_inspector.core.models import (
     Finding,
     RawBatteryTelemetry,
     Severity,
+    sanitize_plist_for_json,
     worst_severity,
 )
 
@@ -196,39 +197,58 @@ def _decode_temperature_c(value: Any) -> float | None:
 
 
 def _decode_manufacture_date(value: Any) -> date | None:
+    max_year = date.today().year + 1
     if isinstance(value, (bytes, bytearray)):
-        value = value.decode("utf-8", errors="ignore")
+        value = value.replace(b"\x00", b"").decode("utf-8", errors="ignore").strip()
     if isinstance(value, datetime):
-        return value.date()
+        return value.date() if 2007 <= value.year <= max_year else None
     if isinstance(value, date):
-        return value
+        return value if 2007 <= value.year <= max_year else None
     if isinstance(value, int) and not isinstance(value, bool) and value > 0:
         text_val = str(value)
         if len(text_val) == 8 and text_val.startswith(("19", "20")):
             try:
-                return datetime.strptime(text_val, "%Y%m%d").date()
+                parsed = datetime.strptime(text_val, "%Y%m%d").date()
+                return parsed if 2007 <= parsed.year <= max_year else None
             except ValueError:
                 return None
-        # Smart Battery Data Specification 16-bit packed date:
-        # bits 15..9 = year - 1980, bits 8..5 = month (1..12), bits 4..0 = day (1..31)
-        year = ((value >> 9) & 0x7F) + 1980
-        month = (value >> 5) & 0x0F
-        day = value & 0x1F
-        try:
-            return date(year, month, day)
-        except ValueError:
+        if value <= 0xFFFF:
+            # Smart Battery Data Specification 16-bit packed date:
+            # bits 15..9 = year - 1980, bits 8..5 = month (1..12), bits 4..0 = day (1..31)
+            year = ((value >> 9) & 0x7F) + 1980
+            month = (value >> 5) & 0x0F
+            day = value & 0x1F
+            if 2007 <= year <= max_year:
+                try:
+                    return date(year, month, day)
+                except ValueError:
+                    return None
             return None
+        raw_bytes = value.to_bytes((value.bit_length() + 7) // 8, "big")
+        if len(raw_bytes) == 6 and all(0x30 <= b <= 0x39 for b in raw_bytes):
+            reversed_ascii = raw_bytes.decode("ascii")[::-1]
+            year = 1992 + int(reversed_ascii[0:2])
+            month = int(reversed_ascii[2:4])
+            day = int(reversed_ascii[4:6])
+            if 2007 <= year <= max_year:
+                try:
+                    return date(year, month, day)
+                except ValueError:
+                    return None
+        return None
     if isinstance(value, str):
         text = value.strip()
         if not text:
             return None
         for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%Y%m%d"):
             try:
-                return datetime.strptime(text[:10], fmt).date()
+                parsed = datetime.strptime(text[:10], fmt).date()
+                return parsed if 2007 <= parsed.year <= max_year else None
             except ValueError:
                 continue
         try:
-            return datetime.fromisoformat(text.replace("Z", "+00:00")).date()
+            parsed = datetime.fromisoformat(text.replace("Z", "+00:00")).date()
+            return parsed if 2007 <= parsed.year <= max_year else None
         except ValueError:
             return None
     return None
@@ -286,6 +306,7 @@ def normalize_battery_payload(
         _lookup_value(candidates, "ManufactureDate", "manufacture_date")
     )
 
+    sanitized_raw = sanitize_plist_for_json(raw)
     return RawBatteryTelemetry(
         design_capacity_mah=design_capacity,
         nominal_charge_capacity_mah=nominal_capacity,
@@ -300,7 +321,7 @@ def normalize_battery_payload(
         external_connected=external_connected,
         serial=serial,
         manufacture_date=manufacture_date,
-        raw_source=dict(raw),
+        raw_source=sanitized_raw if isinstance(sanitized_raw, dict) else {},
         captured_at=captured_at or datetime.now(UTC),
     )
 

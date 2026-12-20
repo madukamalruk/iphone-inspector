@@ -91,7 +91,7 @@
 - **Tasks:**
   - [x] Implement `UsbDeviceProvider` using `create_using_usbmux`, `DiagnosticsService.get_battery()`, `CrashReportsManager.pull(..., erase=False)`, and `MobileConfigService.get_profile_list()`.
   - [x] Write mocked async tests verifying graceful partial degradation when optional keys/services are unavailable and confirming `erase=False`.
-  - [ ] Run 1 live USB inspection dry-run when any iPhone is connected on Windows 11 *(usbmuxd probe succeeded with 0 devices connected; pending physical iPhone attachment)*.
+  - [x] Run 1 live USB inspection dry-run when any iPhone is connected on Windows 11 *(verified live against a physical iPhone 13 on iOS 26.5 via rebuilt `iPhoneInspector.exe`: HTTP 200, 0 warnings, 7 `.ips` logs pulled read-only, 1 Hz USB SSE stream verified)*.
 - **Verification Check:** `pytest tests/test_usb_provider.py -v; pyright src tests; ruff check src tests`.
 
 ---

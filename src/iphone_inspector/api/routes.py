@@ -405,12 +405,14 @@ def _format_telemetry_event(
     tick: int,
     telemetry: RawBatteryTelemetry,
     window: list[RawBatteryTelemetry],
+    *,
+    min_samples: int = 20,
 ) -> dict[str, Any]:
     window.append(telemetry)
-    if len(window) > 10:
-        del window[:-10]
+    if len(window) > 25:
+        del window[:-25]
 
-    frozen = detect_frozen_telemetry(window)
+    frozen = detect_frozen_telemetry(window, min_samples=min_samples)
     power_w = (
         round(
             (telemetry.voltage_mv / 1000.0)

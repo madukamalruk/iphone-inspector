@@ -143,3 +143,16 @@ async def test_mock_provider_security_integration() -> None:
     assert scam_sec.overall_severity == Severity.HARD_STOP
     assert scam_sec.mdm_count == 1
     assert scam_sec.root_ca_count == 1
+
+
+def test_normalize_profile_sanitizes_binary_bytes() -> None:
+    profile = normalize_profile_payload(
+        {
+            "PayloadIdentifier": "com.example.cert",
+            "PayloadDisplayName": "Cert Profile",
+            "PayloadContent": [{"PayloadType": "com.apple.security.root"}],
+            "PayloadCertificate": b"\x30\x82\xff\x01\xfe\x99",
+        }
+    )
+    assert profile.has_root_ca is True
+    assert "<bytes:" in profile.model_dump_json()

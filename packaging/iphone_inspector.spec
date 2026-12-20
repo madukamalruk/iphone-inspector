@@ -2,7 +2,7 @@
 """PyInstaller --onedir build specification for iPhone Inspector (Windows 11 x64)."""
 
 from pathlib import Path
-from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, copy_metadata
 
 SPEC_DIR = Path(SPECPATH).resolve()
 ROOT_DIR = SPEC_DIR.parent
@@ -20,6 +20,9 @@ binaries = []
 for pkg in ("webview", "pythonnet", "clr_loader", "pymobiledevice3"):
     datas.extend(collect_data_files(pkg))
     binaries.extend(collect_dynamic_libs(pkg))
+
+for meta_pkg in ("pyimg4", "pymobiledevice3", "iphone-inspector"):
+    datas.extend(copy_metadata(meta_pkg))
 
 hiddenimports = [
     "uvicorn.logging",
