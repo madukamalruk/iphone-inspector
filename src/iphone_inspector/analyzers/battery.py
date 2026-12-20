@@ -386,6 +386,7 @@ def normalize_battery_payload(
 def analyze_battery(
     telemetry: RawBatteryTelemetry,
     *,
+    product_type: str = "",
     settings_health_pct: float | None = None,
     analytics_max_capacity_pct: float | None = None,
     first_use_date: date | None = None,
@@ -701,6 +702,31 @@ def analyze_battery(
                 },
             )
         )
+
+    preset = BATTERY_PRESETS.get(product_type.strip())
+    if preset is not None and design is not None and design > 0:
+        diff_ratio = abs(design - preset.design_capacity_mah) / preset.design_capacity_mah
+        if diff_ratio > 0.05:
+            findings.append(
+                Finding(
+                    code="BATTERY_DESIGN_CAPACITY_MISMATCH",
+                    module="M2",
+                    severity=Severity.CAUTION,
+                    title=(
+                        f"DesignCapacity ({design} mAh) differs from {preset.marketing_name} "
+                        f"spec ({preset.design_capacity_mah} mAh)"
+                    ),
+                    detail=(
+                        "Reported DesignCapacity diverges > 5% from Apple factory pack capacity "
+                        "— inspect for non-OEM aftermarket battery cell or logic-board swap."
+                    ),
+                    evidence={
+                        "reported_design_mah": design,
+                        "expected_design_mah": preset.design_capacity_mah,
+                        "product_type": product_type,
+                    },
+                )
+            )
 
     return BatteryAssessment(
         overall_severity=worst_severity(f.severity for f in findings),

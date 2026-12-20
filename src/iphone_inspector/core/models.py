@@ -87,6 +87,7 @@ class DeviceIdentity(BaseModel):
     is_supervised: bool = False
     wifi_address: str = ""
     bluetooth_address: str = ""
+    radio_mac_missing: bool = False
     sim_status: str = ""
     carrier_lock_hint: str = ""
     first_use_date: date | None = None
@@ -174,6 +175,9 @@ class RegionAssessment(BaseModel):
     sim_hardware: str
     region_code: str
     region_name: str
+    region_tier: Literal["TIER_1_BEST", "TIER_2_ACCEPTABLE", "CAUTION_VERIFY", "AVOID"] = (
+        "CAUTION_VERIFY"
+    )
     is_supervised: bool
     model_prefix_code: str = ""
     model_prefix_label: str = ""

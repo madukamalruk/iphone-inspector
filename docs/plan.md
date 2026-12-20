@@ -133,6 +133,16 @@
 
 ---
 
+### Slice 11 — v1.3 Complete 16 Pro 256GB Region Matrix, Target Spec Guard & Ranked 5-Phone Recall (`~45 min`)
+- **Goal:** Encode the full Tier 1/Tier 2/Verify/Avoid iPhone 16 Pro region matrix, add automatic 256GB/MAC/IMEI2/DesignCapacity guards, rank session devices `#1 -> #N` with full M1–M5 recall (`/api/history/{id}/load`), and add 4 realistic iPhone 16 Pro 256GB demo scenarios.
+- **Tasks:**
+  - [x] Expand `models.py`, `usb_provider.py`, `region.py`, and `battery.py` with full Tier 1–Avoid regions, `WIFI_BT_MAC_MISSING`, `IMEI2_MISSING_ESIM_RISK`, `BATTERY_DESIGN_CAPACITY_MISMATCH`, and `target_profile="iphone16pro_256"`.
+  - [x] Add 4 iPhone 16 Pro 256GB demo scenarios (`mock_provider.py`), ranked session history + `POST /api/history/{id}/load` (`routes.py`), and `report.html.j2` region tier display.
+  - [x] Add Target Profile selector (`App.tsx`), Region Tier badge (`IdentityTab.tsx`), and Ranked Comparison + "Load 5-Phone Demo Shortlist" + "Inspect Full Report" (`SessionCompareTab.tsx`).
+  - [x] Update tests, verify `ruff`, `pyright`, `pytest`, `tsc`, `vite build`, browser audit, rebuilt `.exe`, and commit locally.
+
+---
+
 ## Candidate Project Skills (Earned Only)
 *Create `.agents/skills/<name>/SKILL.md` only after the pattern repeats twice:*
 - `add-panic-signature` — Adding/verifying new `.ips` panic fixtures and signature rules.

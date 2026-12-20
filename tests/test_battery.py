@@ -452,3 +452,15 @@ def test_lifetime_data_disconnect_operating_hours_and_analytics_fallback() -> No
     assert "BATTERY_CELL_DISCONNECT_DETECTED" in codes
     assert "BATTERY_OPERATING_HOURS_CYCLE_MISMATCH" in codes
     assert "BATTERY_SETTINGS_GAP_BOOST" in codes
+
+    wrong_design = RawBatteryTelemetry(
+        design_capacity_mah=4685,  # Pro Max pack reported on iPhone17,1
+        nominal_charge_capacity_mah=4450,
+        apple_raw_max_capacity_mah=4450,
+        captured_at=datetime.now(UTC),
+    )
+    mismatch_res = analyze_battery(wrong_design, product_type="iPhone17,1")
+    assert any(
+        f.code == "BATTERY_DESIGN_CAPACITY_MISMATCH" and f.severity == Severity.CAUTION
+        for f in mismatch_res.findings
+    )

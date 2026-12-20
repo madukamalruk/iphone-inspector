@@ -327,6 +327,9 @@ async def test_unlocked_usb_device_produces_zero_carrier_lock_false_alarm() -> N
                 "RegionInfo": "X/A",
                 "SerialNumber": "MOCKUNLOCKED1",
                 "InternationalMobileEquipmentIdentity": "350000000000019",
+                "InternationalMobileEquipmentIdentity2": "350000000000027",
+                "WiFiAddress": "02:00:00:00:01:01",
+                "BluetoothAddress": "02:00:00:00:01:02",
                 "ActivationState": "Activated",
                 "CarrierBundleInfoArray": [{"CFBundleIdentifier": "com.carrier.sl"}],
                 "SIMStatus": "kCTSIMSupportSIMStatusReady",
@@ -347,10 +350,31 @@ async def test_unlocked_usb_device_produces_zero_carrier_lock_false_alarm() -> N
 
     snapshot = await provider.collect_snapshot()
     assert snapshot.identity.carrier_lock_hint == ""
+    assert snapshot.identity.radio_mac_missing is False
     region = evaluate_region_and_identity(snapshot.identity)
     assert region.overall_severity == Severity.PASS
     assert region.device_color_name == "Desert Titanium"
     assert not any(f.code == "CARRIER_LOCK_RISK" for f in region.findings)
+
+    async def missing_mac_lockdown(**kwargs: Any) -> _FakeLockdownClient:
+        return _FakeLockdownClient(
+            values={
+                "UniqueDeviceID": "00008140-UNLOCKED01",
+                "ProductType": "iPhone17,1",
+                "SerialNumber": "MOCKNOMAC01",
+                "BluetoothAddress": "02:00:00:00:01:02",
+            }
+        )
+
+    nomac_provider = UsbDeviceProvider(
+        list_devices_fn=one_device,
+        lockdown_factory=missing_mac_lockdown,
+        diagnostics_factory=lambda *, lockdown: _FakeDiagnosticsService(fail=True),
+        crash_manager_factory=lambda *, lockdown: _FakeCrashReportsManager(fail=True),
+        mobile_config_factory=lambda *, lockdown: _FakeMobileConfigService(fail=True),
+    )
+    nomac_snap = await nomac_provider.collect_snapshot()
+    assert nomac_snap.identity.radio_mac_missing is True
 
 
 async def test_usb_stream_battery_reuses_single_lockdown_and_diag_session() -> None:

@@ -43,6 +43,9 @@ def test_api_enforces_token_on_all_routes(tmp_path: Path) -> None:
         ("POST", "/api/region/a-number", {"a_number": "A3293"}),
         ("POST", "/api/report/export", {"notes": "test"}),
         ("POST", "/api/report/open", {"saved_path": "report.html", "action": "open"}),
+        ("GET", "/api/history", None),
+        ("POST", "/api/history/1-000000/load", None),
+        ("DELETE", "/api/history", None),
         ("GET", "/api/credits", None),
     ]
 
@@ -74,6 +77,10 @@ def test_api_happy_paths_and_report_export(tmp_path: Path) -> None:
     scenario_ids = [s["id"] for s in scenarios.json()["scenarios"]]
     assert scenario_ids == [
         "clean_au_a3293",
+        "ideal_sg_a3293_256",
+        "acceptable_kr_a3293_256",
+        "avoid_uae_ae_a3292_256",
+        "avoid_hk_a3294_256",
         "boosted_battery_panic",
         "cut_sim_us_a3083_scam",
     ]
@@ -371,8 +378,44 @@ def test_api_analytics_battery_and_session_history(tmp_path: Path) -> None:
     assert history_res.status_code == 200
     entries = history_res.json()["entries"]
     assert len(entries) == 2
-    assert entries[-1]["a_number"] == "A3293"
+    assert entries[0]["rank"] == 1
+    assert entries[0]["verdict"] == "BUY"
+    assert entries[1]["a_number"] == "A3293"
 
     clear_res = client.delete("/api/history", headers=_headers())
     assert clear_res.status_code == 200
     assert clear_res.json()["entries"] == []
+
+    # 5-device shop batch comparison + full report recall
+    for sid, health in [
+        ("avoid_hk_a3294_256", 92.0),
+        ("acceptable_kr_a3293_256", 91.0),
+        ("avoid_uae_ae_a3292_256", 93.0),
+        ("clean_au_a3293", 94.0),
+        ("ideal_sg_a3293_256", 97.0),
+    ]:
+        res = client.post(
+            "/api/scan",
+            headers=_headers(),
+            json={
+                "mode": "demo",
+                "scenario_id": sid,
+                "settings_health_pct": health,
+                "target_profile": "iphone16pro_256",
+            },
+        )
+        assert res.status_code == 200
+
+    ranked = client.get("/api/history", headers=_headers()).json()["entries"]
+    assert len(ranked) == 5
+    assert [e["rank"] for e in ranked] == [1, 2, 3, 4, 5]
+    assert ranked[0]["serial_suffix"] == "INT4"
+    assert ranked[0]["region_tier"] == "TIER_1_BEST"
+    assert ranked[-1]["verdict"] == "WALK_AWAY"
+
+    load_first = client.post(f"/api/history/{ranked[0]['id']}/load", headers=_headers())
+    assert load_first.status_code == 200
+    assert load_first.json()["snapshot"]["identity"]["serial_number"] == "MOCKSG16MINT4"
+
+    missing_load = client.post("/api/history/nonexistent/load", headers=_headers())
+    assert missing_load.status_code == 404

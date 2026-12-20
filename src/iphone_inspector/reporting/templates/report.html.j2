@@ -190,7 +190,7 @@
         <div class="kv"><span class="kv-label">Marketing / Product</span><span>{{ bundle.region.product_family }} ({{ bundle.snapshot.identity.product_type or "N/A" }})</span></div>
         <div class="kv"><span class="kv-label">Serial Number</span><span class="mono">{{ bundle.snapshot.identity.serial_number or "N/A" }}</span></div>
         <div class="kv"><span class="kv-label">IMEI / IMEI2</span><span class="mono">{{ bundle.snapshot.identity.imei or "N/A" }} / {{ bundle.snapshot.identity.imei2 or "N/A" }}</span></div>
-        <div class="kv"><span class="kv-label">Model / Region</span><span class="mono">{{ bundle.snapshot.identity.model_number or "N/A" }} ({{ bundle.region.region_code or "N/A" }}) · {{ bundle.region.model_prefix_label or "Unknown" }}</span></div>
+        <div class="kv"><span class="kv-label">Model / Region</span><span class="mono">{{ bundle.snapshot.identity.model_number or "N/A" }} ({{ bundle.region.region_code or "N/A" }} · {{ bundle.region.region_tier }}) · {{ bundle.region.model_prefix_label or "Unknown" }}</span></div>
         <div class="kv"><span class="kv-label">Regulatory A-Number / Color</span><span class="mono">{{ bundle.region.a_number or "N/A" }} ({{ bundle.region.a_number_source | upper }}) — {{ bundle.region.device_color_name or "Unknown" }}</span></div>
         <div class="kv"><span class="kv-label">Storage Tier</span><span class="mono">{{ bundle.region.storage_tier_gb ~ " GB" if bundle.region.storage_tier_gb else "N/A" }}</span></div>
         <div class="kv"><span class="kv-label">iOS / Build</span><span class="mono">{{ bundle.snapshot.identity.product_version or "N/A" }} ({{ bundle.snapshot.identity.build_version or "N/A" }})</span></div>

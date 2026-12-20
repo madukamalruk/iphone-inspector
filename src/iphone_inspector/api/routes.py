@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -67,6 +68,7 @@ class ScanRequest(BaseModel):
     settings_health_pct: float | None = Field(default=None, ge=1.0, le=100.0)
     documented_replacement: bool = False
     manual_a_number: str | None = Field(default=None, max_length=16)
+    target_profile: Literal["any", "iphone16pro_256"] = "any"
     stix2_json: str | None = None
 
 
@@ -88,11 +90,13 @@ class SessionComparisonEntry(BaseModel):
     """Compact summary of an inspected device stored in-memory for shop comparison."""
 
     id: str
+    rank: int = 0
     scanned_at: datetime
     source_mode: Literal["usb", "demo", "import"]
     product_family: str
     a_number: str
     region_code: str
+    region_tier: str = "CAUTION_VERIFY"
     storage_tier_gb: int | None = None
     serial_number: str
     serial_suffix: str
@@ -104,6 +108,53 @@ class SessionComparisonEntry(BaseModel):
     is_supervised: bool = False
     score: int
     verdict: str
+    red_flags: list[str] = Field(default_factory=list)
+
+
+@dataclass
+class _SessionRecord:
+    snapshot: DeviceSnapshot
+    region: RegionAssessment
+    battery: BatteryAssessment | None
+    analytics_battery: AnalyticsBatteryAssessment
+    wh_check: WhCheckResult | None
+    panic: PanicAssessment
+    security: SecurityAssessment
+    imports: list[ImportedVerificationReport]
+    correlation_findings: list[Finding]
+    manual_statuses: dict[str, ChecklistStatus]
+    score: BuyerScoreResult
+    target_profile: Literal["any", "iphone16pro_256"]
+
+
+_VERDICT_ORDER: dict[str, int] = {"BUY": 0, "NEGOTIATE": 1, "WALK_AWAY": 2}
+_TIER_ORDER: dict[str, int] = {
+    "TIER_1_BEST": 0,
+    "TIER_2_ACCEPTABLE": 1,
+    "CAUTION_VERIFY": 2,
+    "AVOID": 3,
+}
+_FLAG_SEVERITY_ORDER: dict[str, int] = {
+    "HARD_STOP": 0,
+    "AVOID": 1,
+    "CAUTION": 2,
+}
+
+
+def _extract_red_flags(score_result: BuyerScoreResult) -> list[str]:
+    flagged = [
+        f
+        for f in score_result.findings
+        if str(f.severity) in _FLAG_SEVERITY_ORDER
+    ]
+    flagged.sort(key=lambda f: _FLAG_SEVERITY_ORDER[str(f.severity)])
+    seen: list[str] = []
+    for item in flagged:
+        if item.title not in seen:
+            seen.append(item.title)
+        if len(seen) >= 4:
+            break
+    return seen
 
 
 class WhCheckRequest(BaseModel):
@@ -199,7 +250,11 @@ class InspectorService:
         self.correlation_findings: list[Finding] = []
         self.manual_statuses: dict[str, ChecklistStatus] = {}
         self.active_score: BuyerScoreResult | None = None
+        self.active_target_profile: Literal["any", "iphone16pro_256"] = "any"
+        self.active_history_id: str | None = None
+        self._session_seq: int = 0
         self.session_history: list[SessionComparisonEntry] = []
+        self.session_records: dict[str, _SessionRecord] = {}
 
     def _recompute_score(self) -> BuyerScoreResult:
         extra: list[Finding] = list(self.correlation_findings)
@@ -218,40 +273,26 @@ class InspectorService:
         )
         return self.active_score
 
-    def _sync_latest_history(self) -> None:
-        if not self.session_history or self.active_score is None or self.active_region is None:
-            return
-        last = self.session_history[-1]
-        if (
-            self.active_snapshot is not None
-            and last.serial_number == self.active_snapshot.identity.serial_number
-        ):
-            self.session_history[-1] = last.model_copy(
-                update={
-                    "a_number": self.active_region.a_number,
-                    "score": self.active_score.score,
-                    "verdict": self.active_score.verdict,
-                }
-            )
+    def _build_entry_and_record(
+        self, entry_id: str
+    ) -> tuple[SessionComparisonEntry, _SessionRecord]:
+        assert self.active_snapshot is not None
+        assert self.active_region is not None
+        assert self.active_analytics_battery is not None
+        assert self.active_panic is not None
+        assert self.active_security is not None
+        assert self.active_score is not None
 
-    def _record_session_entry(self) -> None:
-        if (
-            self.active_snapshot is None
-            or self.active_region is None
-            or self.active_panic is None
-            or self.active_score is None
-        ):
-            return
         serial = self.active_snapshot.identity.serial_number.strip()
         suffix = serial[-4:] if len(serial) >= 4 else serial
-        stamp = self.active_snapshot.captured_at.strftime("%H%M%S")
         entry = SessionComparisonEntry(
-            id=f"{len(self.session_history) + 1}-{stamp}",
+            id=entry_id,
             scanned_at=self.active_snapshot.captured_at,
             source_mode=self.active_snapshot.source_mode,
             product_family=self.active_region.product_family,
             a_number=self.active_region.a_number,
             region_code=self.active_region.region_code,
+            region_tier=self.active_region.region_tier,
             storage_tier_gb=self.active_region.storage_tier_gb,
             serial_number=serial,
             serial_suffix=suffix,
@@ -275,19 +316,133 @@ class InspectorService:
             is_supervised=self.active_region.is_supervised,
             score=self.active_score.score,
             verdict=self.active_score.verdict,
+            red_flags=_extract_red_flags(self.active_score),
         )
-        self.session_history = [
-            existing
-            for existing in self.session_history
-            if not (
+        record = _SessionRecord(
+            snapshot=self.active_snapshot,
+            region=self.active_region,
+            battery=self.active_battery,
+            analytics_battery=self.active_analytics_battery,
+            wh_check=self.active_wh_check,
+            panic=self.active_panic,
+            security=self.active_security,
+            imports=list(self.active_imports),
+            correlation_findings=list(self.correlation_findings),
+            manual_statuses=dict(self.manual_statuses),
+            score=self.active_score,
+            target_profile=self.active_target_profile,
+        )
+        return entry, record
+
+    def _sync_latest_history(self) -> None:
+        if (
+            self.active_snapshot is None
+            or self.active_region is None
+            or self.active_analytics_battery is None
+            or self.active_panic is None
+            or self.active_security is None
+            or self.active_score is None
+        ):
+            return
+        target_id = self.active_history_id
+        if target_id is None and self.session_history:
+            target_id = self.session_history[-1].id
+        if target_id is None:
+            return
+        for idx, existing in enumerate(self.session_history):
+            if existing.id == target_id:
+                updated_entry, updated_record = self._build_entry_and_record(target_id)
+                self.session_history[idx] = updated_entry
+                self.session_records[target_id] = updated_record
+                break
+
+    def _record_session_entry(self) -> None:
+        if (
+            self.active_snapshot is None
+            or self.active_region is None
+            or self.active_analytics_battery is None
+            or self.active_panic is None
+            or self.active_security is None
+            or self.active_score is None
+        ):
+            return
+        serial = self.active_snapshot.identity.serial_number.strip()
+        existing_id: str | None = None
+        remaining: list[SessionComparisonEntry] = []
+        for existing in self.session_history:
+            if (
                 serial
                 and existing.serial_number == serial
-                and existing.source_mode == entry.source_mode
-            )
+                and existing.source_mode == self.active_snapshot.source_mode
+            ):
+                existing_id = existing.id
+            else:
+                remaining.append(existing)
+
+        if existing_id is None:
+            self._session_seq += 1
+            stamp = self.active_snapshot.captured_at.strftime("%H%M%S")
+            entry_id = f"{self._session_seq}-{stamp}"
+        else:
+            entry_id = existing_id
+
+        entry, record = self._build_entry_and_record(entry_id)
+        remaining.append(entry)
+        if len(remaining) > 25:
+            evicted = remaining[:-25]
+            for old in evicted:
+                self.session_records.pop(old.id, None)
+            remaining = remaining[-25:]
+
+        self.session_history = remaining
+        self.session_records[entry_id] = record
+        self.active_history_id = entry_id
+
+    def get_ranked_history(self) -> list[SessionComparisonEntry]:
+        ordered = sorted(
+            self.session_history,
+            key=lambda e: (
+                _VERDICT_ORDER.get(e.verdict, 9),
+                -e.score,
+                _TIER_ORDER.get(e.region_tier, 9),
+                e.panic_full_total,
+                -(e.real_battery_pct if e.real_battery_pct is not None else -1.0),
+                e.cycle_count if e.cycle_count is not None else 99999,
+                e.cell_disconnect_count if e.cell_disconnect_count is not None else 99,
+            ),
+        )
+        return [
+            entry.model_copy(update={"rank": idx + 1})
+            for idx, entry in enumerate(ordered)
         ]
-        self.session_history.append(entry)
-        if len(self.session_history) > 25:
-            del self.session_history[:-25]
+
+    def load_history_entry(self, entry_id: str) -> ScanResponse:
+        record = self.session_records.get(entry_id)
+        if record is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Session history entry '{entry_id}' was not found.",
+            )
+        self.active_snapshot = record.snapshot
+        self.active_region = record.region
+        self.active_battery = record.battery
+        self.active_analytics_battery = record.analytics_battery
+        self.active_wh_check = record.wh_check
+        self.active_panic = record.panic
+        self.active_security = record.security
+        self.active_imports = list(record.imports)
+        self.correlation_findings = list(record.correlation_findings)
+        self.manual_statuses = dict(record.manual_statuses)
+        self.active_score = record.score
+        self.active_target_profile = record.target_profile
+        self.active_history_id = entry_id
+        self._active_device_key = (
+            record.snapshot.source_mode,
+            record.snapshot.scenario_id,
+            record.snapshot.identity.udid,
+            record.snapshot.identity.serial_number,
+        )
+        return self._build_scan_response()
 
     def _build_scan_response(self) -> ScanResponse:
         assert self.active_snapshot is not None
@@ -337,8 +492,11 @@ class InspectorService:
             self.manual_statuses = {}
         self._active_device_key = next_device_key
 
+        self.active_target_profile = req.target_profile
         region = evaluate_region_and_identity(
-            snapshot.identity, manual_a_number=req.manual_a_number
+            snapshot.identity,
+            manual_a_number=req.manual_a_number,
+            target_profile=req.target_profile,
         )
         analytics_battery = analyze_analytics_battery_logs(
             snapshot.analytics_logs,
@@ -353,6 +511,7 @@ class InspectorService:
         battery = (
             analyze_battery(
                 snapshot.battery,
+                product_type=snapshot.identity.product_type,
                 settings_health_pct=req.settings_health_pct,
                 analytics_max_capacity_pct=analytics_pct,
                 first_use_date=snapshot.identity.first_use_date,
@@ -399,6 +558,7 @@ class InspectorService:
         self.active_region = evaluate_region_and_identity(
             self.active_snapshot.identity,
             manual_a_number=req.a_number,
+            target_profile=self.active_target_profile,
         )
         self._recompute_score()
         self._sync_latest_history()
@@ -719,12 +879,19 @@ def build_api_router() -> APIRouter:
     @router.get("/history")
     async def get_history(request: Request) -> dict[str, Any]:
         svc = _get_service(request)
-        return {"entries": [entry.model_dump() for entry in svc.session_history]}
+        return {"entries": [entry.model_dump() for entry in svc.get_ranked_history()]}
+
+    @router.post("/history/{entry_id}/load", response_model=ScanResponse)
+    async def load_history(request: Request, entry_id: str) -> ScanResponse:
+        svc = _get_service(request)
+        return svc.load_history_entry(entry_id)
 
     @router.delete("/history")
     async def clear_history(request: Request) -> dict[str, Any]:
         svc = _get_service(request)
         svc.session_history.clear()
+        svc.session_records.clear()
+        svc.active_history_id = None
         return {"entries": []}
 
     @router.get("/credits")

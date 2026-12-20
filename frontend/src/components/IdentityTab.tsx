@@ -35,6 +35,13 @@ const SOURCE_LABELS: Record<string, { label: string; badge: string }> = {
   missing: { label: "Missing", badge: "badge-CAUTION" },
 };
 
+const TIER_LABELS: Record<string, { label: string; badge: string }> = {
+  TIER_1_BEST: { label: "Tier 1 Best", badge: "badge-PASS" },
+  TIER_2_ACCEPTABLE: { label: "Tier 2 Acceptable", badge: "badge-INFO" },
+  CAUTION_VERIFY: { label: "Verify", badge: "badge-CAUTION" },
+  AVOID: { label: "Avoid Region", badge: "badge-AVOID" },
+};
+
 export function IdentityTab({ identity, region, onConfirmANumber, onNotify }: Props) {
   const [manualANumber, setManualANumber] = useState(region.a_number || "");
   const [confirming, setConfirming] = useState(false);
@@ -101,7 +108,12 @@ export function IdentityTab({ identity, region, onConfirmANumber, onNotify }: Pr
           <div className="kv-row">
             <span className="kv-label">Model &amp; Region Suffix</span>
             <span className="kv-value mono">
-              {identity.model_number || "N/A"} ({region.region_code || "N/A"} · {region.region_name})
+              {identity.model_number || "N/A"} ({region.region_code || "N/A"} · {region.region_name}){" "}
+              {region.region_tier && TIER_LABELS[region.region_tier] && (
+                <span className={`badge ${TIER_LABELS[region.region_tier].badge}`}>
+                  {TIER_LABELS[region.region_tier].label}
+                </span>
+              )}
             </span>
           </div>
           <div className="kv-row">

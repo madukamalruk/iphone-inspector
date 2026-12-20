@@ -1,6 +1,8 @@
 export type Severity = "PASS" | "INFO" | "CAUTION" | "AVOID" | "HARD_STOP";
 export type BuyerVerdict = "BUY" | "NEGOTIATE" | "WALK_AWAY";
 export type ChecklistStatus = "PASS" | "CAUTION" | "FAIL" | "PENDING" | "NA";
+export type RegionTier = "TIER_1_BEST" | "TIER_2_ACCEPTABLE" | "CAUTION_VERIFY" | "AVOID";
+export type TargetProfile = "any" | "iphone16pro_256";
 
 export interface Finding {
   code: string;
@@ -31,6 +33,7 @@ export interface DeviceIdentity {
   is_supervised: boolean;
   wifi_address: string;
   bluetooth_address: string;
+  radio_mac_missing?: boolean;
   sim_status: string;
   carrier_lock_hint: string;
   first_use_date: string | null;
@@ -99,6 +102,7 @@ export interface RegionAssessment {
   sim_hardware: string;
   region_code: string;
   region_name: string;
+  region_tier?: RegionTier;
   is_supervised: boolean;
   model_prefix_code: string;
   model_prefix_label: string;
@@ -299,11 +303,13 @@ export interface ScanResponse {
 
 export interface SessionComparisonEntry {
   id: string;
+  rank?: number;
   scanned_at: string;
   source_mode: string;
   product_family: string;
   a_number: string;
   region_code: string;
+  region_tier?: RegionTier | string;
   storage_tier_gb: number | null;
   serial_number: string;
   serial_suffix: string;
@@ -315,6 +321,7 @@ export interface SessionComparisonEntry {
   is_supervised: boolean;
   score: number;
   verdict: BuyerVerdict;
+  red_flags?: string[];
 }
 
 export interface MockScenarioInfo {

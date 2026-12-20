@@ -8,6 +8,7 @@ import type {
   ScanResponse,
   ScenariosResponse,
   SessionComparisonEntry,
+  TargetProfile,
   WhCheckResponse,
 } from "./types";
 
@@ -71,6 +72,7 @@ export function runScan(params: {
   settings_health_pct?: number | null;
   documented_replacement?: boolean;
   manual_a_number?: string | null;
+  target_profile?: TargetProfile;
   stix2_json?: string | null;
 }): Promise<ScanResponse> {
   return apiFetch<ScanResponse>("/api/scan", {
@@ -145,6 +147,12 @@ export function fetchCredits(): Promise<CreditsResponse> {
 
 export function fetchHistory(): Promise<{ entries: SessionComparisonEntry[] }> {
   return apiFetch<{ entries: SessionComparisonEntry[] }>("/api/history");
+}
+
+export function loadHistoryEntry(entryId: string): Promise<ScanResponse> {
+  return apiFetch<ScanResponse>(`/api/history/${encodeURIComponent(entryId)}/load`, {
+    method: "POST",
+  });
 }
 
 export function clearHistory(): Promise<{ entries: SessionComparisonEntry[] }> {

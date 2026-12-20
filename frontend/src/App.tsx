@@ -19,6 +19,7 @@ import {
   fetchHealth,
   fetchHistory,
   fetchScenarios,
+  loadHistoryEntry,
   openSavedReport,
   runScan,
 } from "./api";
@@ -40,6 +41,7 @@ import type {
   ScanResponse,
   SessionComparisonEntry,
   Severity,
+  TargetProfile,
   UsbServiceStatus,
   WhCheckResult,
 } from "./types";
@@ -53,9 +55,28 @@ type NavTab =
   | "checklist"
   | "compare";
 
+const DEMO_DEFAULT_HEALTH: Record<string, string> = {
+  clean_au_a3293: "94",
+  ideal_sg_a3293_256: "97",
+  acceptable_kr_a3293_256: "91",
+  avoid_uae_ae_a3292_256: "93",
+  avoid_hk_a3294_256: "92",
+  boosted_battery_panic: "99",
+  cut_sim_us_a3083_scam: "99",
+};
+
+const SHORTLIST_DEMO_IDS = [
+  "ideal_sg_a3293_256",
+  "clean_au_a3293",
+  "acceptable_kr_a3293_256",
+  "avoid_uae_ae_a3292_256",
+  "avoid_hk_a3294_256",
+];
+
 export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>("overview");
   const [mode, setMode] = useState<"usb" | "demo">("demo");
+  const [targetProfile, setTargetProfile] = useState<TargetProfile>("iphone16pro_256");
   const [usbAvailable, setUsbAvailable] = useState(false);
   const [usbService, setUsbService] = useState<UsbServiceStatus | null>(null);
   const [scenarios, setScenarios] = useState<MockScenarioInfo[]>([]);
@@ -65,6 +86,7 @@ export function App() {
   const [documentedReplacement, setDocumentedReplacement] = useState(false);
   const [scan, setScan] = useState<ScanResponse | null>(null);
   const [history, setHistory] = useState<SessionComparisonEntry[]>([]);
+  const [shortlistLoading, setShortlistLoading] = useState(false);
   const [correlationFindings, setCorrelationFindings] = useState<Finding[]>([]);
   const [lastExportedReport, setLastExportedReport] = useState<{
     filename: string;
@@ -99,6 +121,7 @@ export function App() {
       targetScenario: string;
       healthPctText: string;
       replacement: boolean;
+      profile: TargetProfile;
       stix2Json?: string;
     }) => {
       setLoading(true);
@@ -115,6 +138,7 @@ export function App() {
               ? parsedHealth
               : null,
           documented_replacement: opts.replacement,
+          target_profile: opts.profile,
           stix2_json: opts.stix2Json ?? null,
         });
         setScan(result);
@@ -146,6 +170,7 @@ export function App() {
           targetScenario: "clean_au_a3293",
           healthPctText: "94",
           replacement: false,
+          profile: "iphone16pro_256",
         });
       })
       .catch((err: unknown) => {
@@ -163,13 +188,14 @@ export function App() {
 
   const handleScenarioChange = (nextScenario: string) => {
     setScenarioId(nextScenario);
-    const defaultHealth = nextScenario === "clean_au_a3293" ? "94" : "99";
+    const defaultHealth = DEMO_DEFAULT_HEALTH[nextScenario] ?? "94";
     setSettingsHealthInput(defaultHealth);
     void executeScan({
       targetMode: "demo",
       targetScenario: nextScenario,
       healthPctText: defaultHealth,
       replacement: documentedReplacement,
+      profile: targetProfile,
     });
   };
 
@@ -178,15 +204,25 @@ export function App() {
     const nextHealth =
       nextMode === "usb"
         ? ""
-        : scenarioId === "clean_au_a3293"
-          ? "94"
-          : "99";
+        : DEMO_DEFAULT_HEALTH[scenarioId] ?? "94";
     setSettingsHealthInput(nextHealth);
     void executeScan({
       targetMode: nextMode,
       targetScenario: scenarioId,
       healthPctText: nextHealth,
       replacement: documentedReplacement,
+      profile: targetProfile,
+    });
+  };
+
+  const handleTargetProfileChange = (nextProfile: TargetProfile) => {
+    setTargetProfile(nextProfile);
+    void executeScan({
+      targetMode: mode,
+      targetScenario: scenarioId,
+      healthPctText: settingsHealthInput,
+      replacement: documentedReplacement,
+      profile: nextProfile,
     });
   };
 
@@ -201,6 +237,7 @@ export function App() {
       targetScenario: scenarioId,
       healthPctText: nextHealthPctText,
       replacement: nextReplacement,
+      profile: targetProfile,
     });
     notify("Battery comparison re-evaluated");
   };
@@ -218,6 +255,56 @@ export function App() {
       );
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to confirm A-number");
+    }
+  };
+
+  const handleLoadHistoryEntry = async (entryId: string) => {
+    setError(null);
+    try {
+      const loaded = await loadHistoryEntry(entryId);
+      setScan(loaded);
+      if (loaded.snapshot.source_mode === "demo" && loaded.snapshot.scenario_id) {
+        setScenarioId(loaded.snapshot.scenario_id);
+      }
+      if (loaded.battery?.settings_health_pct != null) {
+        setSettingsHealthInput(String(loaded.battery.settings_health_pct));
+      }
+      setCorrelationFindings([]);
+      setLastExportedReport(null);
+      setActiveTab("overview");
+      notify(
+        `Loaded full report: ${loaded.region.product_family} (${loaded.region.region_code || "N/A"})`,
+      );
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to load saved report");
+    }
+  };
+
+  const handleLoadDemoShortlist = async () => {
+    setShortlistLoading(true);
+    setError(null);
+    try {
+      let latestScan: ScanResponse | null = null;
+      for (const sid of SHORTLIST_DEMO_IDS) {
+        latestScan = await runScan({
+          mode: "demo",
+          scenario_id: sid,
+          settings_health_pct: Number(DEMO_DEFAULT_HEALTH[sid] ?? "94"),
+          documented_replacement: false,
+          target_profile: targetProfile,
+        });
+      }
+      if (latestScan) {
+        setScan(latestScan);
+        setScenarioId("avoid_hk_a3294_256");
+        setSettingsHealthInput(DEMO_DEFAULT_HEALTH.avoid_hk_a3294_256);
+      }
+      await refreshHistory();
+      notify("Ranked 5 iPhone 16 Pro 256GB candidates");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to load shortlist");
+    } finally {
+      setShortlistLoading(false);
     }
   };
 
@@ -433,6 +520,17 @@ export function App() {
           </div>
 
           <div className="toolbar-controls">
+            <select
+              aria-label="Target Phone Profile"
+              className="select-input"
+              value={targetProfile}
+              onChange={(e) => handleTargetProfileChange(e.target.value as TargetProfile)}
+              title="Enforce model & 256GB storage checks for your target purchase"
+            >
+              <option value="iphone16pro_256">Target: 16 Pro 256GB</option>
+              <option value="any">Target: Any iPhone</option>
+            </select>
+
             <div className="segmented" role="group" aria-label="Device Source Mode">
               <button
                 type="button"
@@ -480,6 +578,7 @@ export function App() {
                   targetScenario: scenarioId,
                   healthPctText: settingsHealthInput,
                   replacement: documentedReplacement,
+                  profile: targetProfile,
                 })
               }
             >
@@ -575,6 +674,7 @@ export function App() {
                   targetScenario: scenarioId,
                   healthPctText: settingsHealthInput,
                   replacement: documentedReplacement,
+                  profile: targetProfile,
                   stix2Json,
                 })
               }
@@ -598,7 +698,14 @@ export function App() {
           )}
 
           {activeTab === "compare" && (
-            <SessionCompareTab entries={history} onClearHistory={handleClearHistory} />
+            <SessionCompareTab
+              mode={mode}
+              entries={history}
+              loadingShortlist={shortlistLoading}
+              onLoadEntry={handleLoadHistoryEntry}
+              onLoadDemoShortlist={handleLoadDemoShortlist}
+              onClearHistory={handleClearHistory}
+            />
           )}
         </main>
       </div>

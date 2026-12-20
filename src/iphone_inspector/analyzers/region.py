@@ -77,9 +77,9 @@ _MODEL_PREFIX_SPECS: dict[str, tuple[str, Severity | None, str, str]] = {
     ),
     "3": (
         "Retail Store Demo Unit",
-        Severity.CAUTION,
+        Severity.AVOID,
         "MODEL_PREFIX_DEMO_UNIT",
-        "Model starts with '3' (store demo display unit — verify OLED burn-in & warranty).",
+        "Model starts with '3' (store display demo unit — OLED burn-in & retail restrictions).",
     ),
 }
 
@@ -500,10 +500,38 @@ _INFER_BY_PRODUCT: dict[str, dict[str, str]] = {
 }
 
 _GLOBAL_TIER_REGIONS: frozenset[str] = frozenset(
-    {"X/A", "B/A", "ZD/A", "D/A", "F/A", "QN/A", "E/A", "KH/A", "HN/A", "TH/A", "MY/A", "VN/A"}
+    {
+        "X/A",
+        "B/A",
+        "ZD/A",
+        "DN/A",
+        "D/A",
+        "F/A",
+        "QL/A",
+        "QN/A",
+        "FD/A",
+        "MY/A",
+        "TH/A",
+        "VN/A",
+        "TA/A",
+        "HN/A",
+        "PP/A",
+        "ID/A",
+        "KH/A",
+        "PM/A",
+        "RO/A",
+        "SE/A",
+        "T/A",
+        "Y/A",
+        "IP/A",
+        "GR/A",
+        "TU/A",
+        "RU/A",
+        "RM/A",
+    }
 )
 _SECONDARY_TIER_REGIONS: frozenset[str] = frozenset(
-    {"C/A", "VC/A", "J/A", "AE/A", "AA/A", "AH/A", "AB/A"}
+    {"C/A", "VC/A", "J/A", "E/A", "BZ/A", "LZ/A", "AE/A", "AA/A", "AH/A", "AB/A"}
 )
 
 
@@ -569,7 +597,36 @@ _PREFERRED_REGION_CODES: dict[str, str] = {
     "X/A": "Australia / New Zealand",
     "B/A": "United Kingdom / Ireland",
     "ZD/A": "Europe (DE/FR/IT/ES/NL/CH)",
+    "DN/A": "Austria / Germany / Netherlands",
+    "D/A": "Germany",
+    "F/A": "France / Luxembourg",
+    "QL/A": "Italy / Spain / Portugal",
+    "QN/A": "Nordics (Denmark / Norway / Sweden / Iceland)",
+    "FD/A": "Austria / Liechtenstein / Switzerland",
     "C/A": "Canada",
+    "VC/A": "Canada",
+    "MY/A": "Malaysia",
+    "TH/A": "Thailand",
+    "VN/A": "Vietnam",
+    "TA/A": "Taiwan",
+    "HN/A": "India",
+    "PP/A": "Philippines",
+    "ID/A": "Indonesia",
+}
+
+_ACCEPTABLE_REGION_CODES: dict[str, str] = {
+    "KH/A": "South Korea",
+    "J/A": "Japan",
+    "E/A": "Mexico",
+    "BZ/A": "Brazil",
+    "LZ/A": "Chile / Latin America",
+    "PM/A": "Poland",
+    "RO/A": "Romania",
+    "SE/A": "Serbia",
+    "T/A": "Italy",
+    "Y/A": "Spain",
+    "IP/A": "Italy / Portugal",
+    "GR/A": "Greece",
 }
 
 _MIDDLE_EAST_CODES: dict[str, str] = {
@@ -601,14 +658,44 @@ _SPECIFIC_REGION_SPECS: dict[str, _RegionSuffixSpec] = {
             "and FaceTime Links in software, and restrict global Apple Intelligence rollout."
         ),
     ),
+    "RU/A": _RegionSuffixSpec(
+        region_name="Russia",
+        severity=Severity.AVOID,
+        code="REGION_RUSSIA_RESTRICTED",
+        title="Russia RU/A — grey-market sanctions & Apple service restrictions",
+        detail=(
+            "RU/A devices face Apple warranty/service exclusions, carrier/5G limits, and "
+            "non-standard parallel import channels."
+        ),
+    ),
+    "RM/A": _RegionSuffixSpec(
+        region_name="Russia / CIS",
+        severity=Severity.AVOID,
+        code="REGION_RUSSIA_RESTRICTED",
+        title="Russia / CIS RM/A — restricted Apple services & warranty channel",
+        detail=(
+            "RM/A devices share Russian/CIS service restrictions and should be avoided when "
+            "clean global retail stock is available."
+        ),
+    ),
+    "TU/A": _RegionSuffixSpec(
+        region_name="Turkey",
+        severity=Severity.CAUTION,
+        code="REGION_TURKEY_VERIFY",
+        title="Turkey TU/A — verify IMEI export/tax & carrier lock status",
+        detail=(
+            "TU/A retail stock uses standard hardware but requires confirming clean "
+            "carrier unlock and zero domestic IMEI registration disputes."
+        ),
+    ),
     "KH/A": _RegionSuffixSpec(
         region_name="South Korea",
         severity=Severity.INFO,
         code="REGION_KOREA_SHUTTER_INFO",
         title="South Korea KH/A — verify camera shutter mute behavior",
         detail=(
-            "KH/A devices may enforce camera shutter audio unless switched to Silent Mode "
-            "with a non-Korean local SIM inserted; verify live with a Sri Lankan SIM."
+            "KH/A devices mute camera shutter automatically when switched to Silent Mode "
+            "with a Sri Lankan SIM inserted; verify live before buying."
         ),
     ),
     "J/A": _RegionSuffixSpec(
@@ -800,6 +887,7 @@ def evaluate_region_and_identity(
     identity: DeviceIdentity,
     *,
     manual_a_number: str | None = None,
+    target_profile: Literal["any", "iphone16pro_256"] = "any",
 ) -> RegionAssessment:
     """Run Module 1 identity, A-number, regional suffix, prefix, and MDM rules."""
     findings: list[Finding] = []
@@ -959,11 +1047,12 @@ def evaluate_region_and_identity(
             Finding(
                 code="REGION_MIDDLE_EAST_FACETIME",
                 module="M1",
-                severity=Severity.CAUTION,
-                title=f"Middle East {region_code} — verify FaceTime activation with SL SIM",
+                severity=Severity.AVOID,
+                title=f"Avoid Middle East {region_code} — FaceTime feature restriction risk",
                 detail=(
-                    "Middle East variants (AE/A, AA/A, AH/A, AB/A) require verifying that "
-                    "FaceTime activates cleanly after full erase using a Sri Lankan SIM."
+                    "Middle East variants (AE/A, AA/A, AH/A, AB/A) risk hardware/regional "
+                    "FaceTime restrictions and frequent grey-market Dubai repackaging. Choose "
+                    "X/A, ZA/A (A3293), B/A, ZD/A, C/A, or MY/A instead."
                 ),
                 evidence={"region_code": region_code},
             )
@@ -975,10 +1064,25 @@ def evaluate_region_and_identity(
                 code="REGION_PREFERRED",
                 module="M1",
                 severity=Severity.PASS,
-                title=f"Preferred region {region_code} ({region_name})",
+                title=f"Preferred Tier 1 region {region_code} ({region_name})",
                 detail=(
-                    f"{region_name} ({region_code}) units have no FaceTime or forced shutter "
-                    "restrictions and pair cleanly with Sri Lankan carriers."
+                    f"{region_name} ({region_code}) units have factory nano-SIM + dual eSIM, "
+                    "zero FaceTime or shutter restrictions, and clean Sri Lankan carrier support."
+                ),
+                evidence={"region_code": region_code},
+            )
+        )
+    elif region_code in _ACCEPTABLE_REGION_CODES:
+        region_name = _ACCEPTABLE_REGION_CODES[region_code]
+        findings.append(
+            Finding(
+                code="REGION_TIER2_ACCEPTABLE",
+                module="M1",
+                severity=Severity.INFO,
+                title=f"Acceptable Tier 2 region {region_code} ({region_name})",
+                detail=(
+                    f"{region_name} ({region_code}) uses nano-SIM + eSIM with full FaceTime and "
+                    "Apple Intelligence support; confirm warranty origin and carrier unlock."
                 ),
                 evidence={"region_code": region_code},
             )
@@ -1040,6 +1144,131 @@ def evaluate_region_and_identity(
             )
         )
 
+    if identity.radio_mac_missing or (
+        bool(identity.wifi_address.strip()) != bool(identity.bluetooth_address.strip())
+    ):
+        findings.append(
+            Finding(
+                code="WIFI_BT_MAC_MISSING",
+                module="M1",
+                severity=Severity.AVOID,
+                title="Wi-Fi / Bluetooth MAC address missing in lockdown",
+                detail=(
+                    "Missing WiFiAddress or BluetoothAddress can indicate NAND storage tamper, "
+                    "baseband fault, or motherboard repair — verify Settings -> About Wi-Fi/BT."
+                ),
+                evidence={
+                    "wifi_address": bool(identity.wifi_address.strip()),
+                    "bluetooth_address": bool(identity.bluetooth_address.strip()),
+                },
+            )
+        )
+
+    if (
+        identity.product_type.startswith("iPhone17,")
+        and identity.imei.strip()
+        and not identity.imei2.strip()
+        and a_number not in {"A3294", "A3297"}
+    ):
+        findings.append(
+            Finding(
+                code="IMEI2_MISSING_ESIM_RISK",
+                module="M1",
+                severity=Severity.CAUTION,
+                title="IMEI2 not reported — eSIM availability may be missing or swapped",
+                detail=(
+                    "iPhone 16 Pro units with eSIM report both IMEI and IMEI2. Check Settings "
+                    "-> Cellular for 'Add eSIM' to confirm this is not a HK/CN dual-SIM unit."
+                ),
+                evidence={"imei_present": True, "imei2_present": False},
+            )
+        )
+
+    if target_profile == "iphone16pro_256":
+        if identity.product_type and identity.product_type != "iPhone17,1":
+            findings.append(
+                Finding(
+                    code="TARGET_MODEL_MISMATCH",
+                    module="M1",
+                    severity=Severity.CAUTION,
+                    title=f"Connected model ({product_family}) is not iPhone 16 Pro (iPhone17,1)",
+                    detail=(
+                        "Target guard is set to iPhone 16 Pro 256GB; verify the seller handed over "
+                        "the expected device."
+                    ),
+                    evidence={"product_type": identity.product_type},
+                )
+            )
+        if storage_tier_gb is not None:
+            if storage_tier_gb < 256:
+                findings.append(
+                    Finding(
+                        code="TARGET_STORAGE_MISMATCH",
+                        module="M1",
+                        severity=Severity.AVOID,
+                        title=f"Storage mismatch: device is {storage_tier_gb} GB (expected 256 GB)",
+                        detail=(
+                            f"Reported storage is {storage_tier_gb} GB rather than your 256 GB "
+                            "target — confirm pricing or reject if listed as 256 GB."
+                        ),
+                        evidence={"storage_tier_gb": storage_tier_gb, "expected_gb": 256},
+                    )
+                )
+            elif storage_tier_gb > 256:
+                findings.append(
+                    Finding(
+                        code="TARGET_STORAGE_EXCEEDS",
+                        module="M1",
+                        severity=Severity.INFO,
+                        title=f"Higher storage tier ({storage_tier_gb} GB vs 256 GB target)",
+                        detail=(
+                            f"Device has {storage_tier_gb} GB capacity, "
+                            "exceeding the 256 GB target."
+                        ),
+                        evidence={"storage_tier_gb": storage_tier_gb, "expected_gb": 256},
+                    )
+                )
+            elif identity.product_type == "iPhone17,1":
+                findings.append(
+                    Finding(
+                        code="TARGET_SPEC_MATCH",
+                        module="M1",
+                        severity=Severity.PASS,
+                        title="Matches Target Spec: iPhone 16 Pro 256 GB",
+                        detail="Verified iPhone17,1 hardware and 256 GB storage tier.",
+                        evidence={"product_type": "iPhone17,1", "storage_tier_gb": 256},
+                    )
+                )
+
+    region_tier: Literal["TIER_1_BEST", "TIER_2_ACCEPTABLE", "CAUTION_VERIFY", "AVOID"]
+    region_specific_codes = {
+        "A_NUMBER_NO_ESIM_CN_HK",
+        "A_NUMBER_US_ESIM_ONLY",
+        "REGION_US_LLA_SCAM_RISK",
+        "REGION_CHINA_CHA_RESTRICTIONS",
+        "REGION_RUSSIA_RESTRICTED",
+        "REGION_MIDDLE_EAST_FACETIME",
+        "REGION_ZPA_NO_ESIM",
+        "REGION_ZAA_NO_ESIM",
+    }
+    if any(
+        f.code in region_specific_codes and f.severity in {Severity.AVOID, Severity.HARD_STOP}
+        for f in findings
+    ):
+        region_tier = "AVOID"
+    elif region_code in _PREFERRED_REGION_CODES or (
+        region_code == "ZA/A" and a_number in {"A3292", "A3293", "A3101", "A3102"}
+    ):
+        region_tier = "TIER_1_BEST"
+    elif (
+        region_code in _ACCEPTABLE_REGION_CODES
+        or (region_code == "ZP/A" and a_number in {"A3292", "A3293", "A3101", "A3102"})
+        or (region_code == "LL/A" and identity.product_type.startswith(("iPhone13,", "iPhone14,")))
+    ):
+        region_tier = "TIER_2_ACCEPTABLE"
+    else:
+        region_tier = "CAUTION_VERIFY"
+
     prompts = [
         (
             "Verify Settings -> General -> About -> Model Number (tap to reveal A-number) "
@@ -1065,6 +1294,7 @@ def evaluate_region_and_identity(
         sim_hardware=sim_hardware,
         region_code=region_code,
         region_name=region_name,
+        region_tier=region_tier,
         is_supervised=identity.is_supervised,
         model_prefix_code=prefix_code,
         model_prefix_label=prefix_label,

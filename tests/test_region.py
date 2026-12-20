@@ -71,6 +71,10 @@ async def test_mock_provider_scenarios() -> None:
     scenario_ids = [item.id for item in scenarios]
     assert scenario_ids == [
         "clean_au_a3293",
+        "ideal_sg_a3293_256",
+        "acceptable_kr_a3293_256",
+        "avoid_uae_ae_a3292_256",
+        "avoid_hk_a3294_256",
         "boosted_battery_panic",
         "cut_sim_us_a3083_scam",
     ]
@@ -166,10 +170,10 @@ def test_iphone_15_pro_a_numbers(
         ("ZP/A", "A3293", "MYNL3ZP/A", Severity.INFO),
         ("ZP/A", "", "MYNG3ZP/A", Severity.CAUTION),
         ("X/A", "A3293", "MYNL3X/A", Severity.PASS),
-        ("AE/A", "A3292", "MYN93AE/A", Severity.CAUTION),
-        ("AA/A", "A3292", "MYN93AA/A", Severity.CAUTION),
-        ("AH/A", "A3292", "MYN93AH/A", Severity.CAUTION),
-        ("AB/A", "A3292", "MYN93AB/A", Severity.CAUTION),
+        ("AE/A", "A3292", "MYN93AE/A", Severity.AVOID),
+        ("AA/A", "A3292", "MYN93AA/A", Severity.AVOID),
+        ("AH/A", "A3292", "MYN93AH/A", Severity.AVOID),
+        ("AB/A", "A3292", "MYN93AB/A", Severity.AVOID),
         ("KH/A", "A3293", "MYNL3KH/A", Severity.INFO),
         ("J/A", "A3292", "MYNN3J/A", Severity.INFO),
     ],
@@ -269,7 +273,7 @@ def test_zaa_and_bare_region_and_prefix_and_color_and_manual_anumber() -> None:
     assert f_prefix.model_prefix_code == "F"
     assert any(f.code == "MODEL_PREFIX_REFURBISHED" for f in f_prefix.findings)
     demo_prefix = evaluate_region_and_identity(_make_identity(model_number="3YNL3X/A"))
-    assert demo_prefix.overall_severity == Severity.CAUTION
+    assert demo_prefix.overall_severity == Severity.AVOID
     assert any(f.code == "MODEL_PREFIX_DEMO_UNIT" for f in demo_prefix.findings)
 
     # Device color + iPhone 12/13/14 mapping (v1.1 #3)
@@ -361,3 +365,98 @@ def test_auto_anumber_inference_and_storage_tier_checks() -> None:
     )
     assert weird_nand.storage_tier_gb == 180
     assert any(f.code == "STORAGE_CAPACITY_UNUSUAL" for f in weird_nand.findings)
+
+
+def test_complete_region_matrix_hardware_mac_imei2_and_target_profile() -> None:
+    for region in ("MY/A", "TH/A", "DN/A", "HN/A", "C/A"):
+        res = evaluate_region_and_identity(
+            _make_identity(
+                product_type="iPhone17,1",
+                regulatory_model_number="",
+                region_info=region,
+                model_number=f"MYNL3{region}",
+            )
+        )
+        assert res.region_tier == "TIER_1_BEST"
+        assert res.overall_severity == Severity.PASS
+
+    for region in ("KH/A", "J/A", "E/A"):
+        res = evaluate_region_and_identity(
+            _make_identity(
+                product_type="iPhone17,1",
+                regulatory_model_number="",
+                region_info=region,
+                model_number=f"MYNL3{region}",
+            )
+        )
+        assert res.region_tier == "TIER_2_ACCEPTABLE"
+        assert res.overall_severity == Severity.INFO
+
+    ru = evaluate_region_and_identity(
+        _make_identity(
+            product_type="iPhone17,1",
+            regulatory_model_number="A3293",
+            region_info="RU/A",
+            model_number="MYNL3RU/A",
+        )
+    )
+    assert ru.region_tier == "AVOID"
+    assert ru.overall_severity == Severity.AVOID
+
+    tu = evaluate_region_and_identity(
+        _make_identity(
+            product_type="iPhone17,1",
+            regulatory_model_number="A3293",
+            region_info="TU/A",
+            model_number="MYNL3TU/A",
+        )
+    )
+    assert tu.region_tier == "CAUTION_VERIFY"
+    assert tu.overall_severity == Severity.CAUTION
+
+    mac_missing = evaluate_region_and_identity(
+        DeviceIdentity(
+            udid="00008140-MACMISS",
+            product_type="iPhone17,1",
+            regulatory_model_number="A3293",
+            region_info="X/A",
+            model_number="MYNL3X/A",
+            imei="350000000000019",
+            imei2="",
+            wifi_address="",
+            bluetooth_address="02:00:00:00:00:02",
+            radio_mac_missing=True,
+        )
+    )
+    codes = {f.code for f in mac_missing.findings}
+    assert "WIFI_BT_MAC_MISSING" in codes
+    assert "IMEI2_MISSING_ESIM_RISK" in codes
+    assert mac_missing.overall_severity == Severity.AVOID
+
+    target_ok = evaluate_region_and_identity(
+        _make_identity(total_disk_capacity_bytes=256 * 1024**3),
+        target_profile="iphone16pro_256",
+    )
+    assert any(f.code == "TARGET_SPEC_MATCH" for f in target_ok.findings)
+
+    target_128 = evaluate_region_and_identity(
+        _make_identity(total_disk_capacity_bytes=128 * 1024**3),
+        target_profile="iphone16pro_256",
+    )
+    assert any(
+        f.code == "TARGET_STORAGE_MISMATCH" and f.severity == Severity.AVOID
+        for f in target_128.findings
+    )
+
+    target_wrong_model = evaluate_region_and_identity(
+        _make_identity(
+            product_type="iPhone17,2",
+            marketing_name="iPhone 16 Pro Max",
+            regulatory_model_number="A3296",
+        ),
+        target_profile="iphone16pro_256",
+    )
+    assert any(
+        f.code == "TARGET_MODEL_MISMATCH" and f.severity == Severity.CAUTION
+        for f in target_wrong_model.findings
+    )

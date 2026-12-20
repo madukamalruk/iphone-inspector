@@ -211,6 +211,9 @@ class UsbDeviceProvider:
         from iphone_inspector.analyzers.region import _PRODUCT_FAMILY_MAP
 
         product_type = _str_or_empty(values.get("ProductType"))
+        serial_number = _str_or_empty(values.get("SerialNumber"))
+        wifi_address = _str_or_empty(values.get("WiFiAddress"))
+        bluetooth_address = _str_or_empty(values.get("BluetoothAddress"))
         marketing_name = _str_or_empty(values.get("MarketingName")) or _PRODUCT_FAMILY_MAP.get(
             product_type, ""
         )
@@ -223,7 +226,7 @@ class UsbDeviceProvider:
             model_number=_str_or_empty(values.get("ModelNumber")),
             regulatory_model_number=_str_or_empty(values.get("RegulatoryModelNumber")),
             region_info=_str_or_empty(values.get("RegionInfo")),
-            serial_number=_str_or_empty(values.get("SerialNumber")),
+            serial_number=serial_number,
             imei=_str_or_empty(values.get("InternationalMobileEquipmentIdentity")),
             imei2=_str_or_empty(values.get("InternationalMobileEquipmentIdentity2")),
             total_disk_capacity_bytes=disk_bytes,
@@ -233,8 +236,11 @@ class UsbDeviceProvider:
             build_version=_str_or_empty(values.get("BuildVersion")),
             activation_state=_str_or_empty(values.get("ActivationState")),
             is_supervised=bool(values.get("IsSupervised", False)),
-            wifi_address=_str_or_empty(values.get("WiFiAddress")),
-            bluetooth_address=_str_or_empty(values.get("BluetoothAddress")),
+            wifi_address=wifi_address,
+            bluetooth_address=bluetooth_address,
+            radio_mac_missing=bool(
+                serial_number and product_type and not (wifi_address and bluetooth_address)
+            ),
             sim_status=_str_or_empty(values.get("SIMStatus")),
             carrier_lock_hint=_derive_carrier_lock_hint(values),
         )
