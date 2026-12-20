@@ -1,0 +1,6 @@
+{"bug_type":"210","timestamp":"2026-12-14 10:00:05.00 +0530","os_version":"iPhone OS 18.2.1 (22C161)","incident_id":"MOCK-INCIDENT-ANS2-05","name":"panic-full"}
+{
+  "product": "iPhone16,1",
+  "build": "iPhone OS 18.2.1 (22C161)",
+  "panicString": "panic(cpu 0 caller 0xfffffff01e556677): AppleANS2NVMeController: ANS2 NAND read/write timeout on namespace 1\nBacktrace (CPU 0)"
+}

@@ -1,0 +1,6 @@
+{"bug_type":"210","timestamp":"2026-12-13 10:00:06.00 +0530","os_version":"iPhone OS 18.2.1 (22C161)","incident_id":"MOCK-INCIDENT-SEP-06","name":"panic-full"}
+{
+  "product": "iPhone17,1",
+  "build": "iPhone OS 18.2.1 (22C161)",
+  "panicString": "panic(cpu 1 caller 0xfffffff01f667788): SEP PANIC: AppleSEPOS secure enclave mailbox unresponsive\nBacktrace (CPU 1)"
+}

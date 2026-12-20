@@ -1,0 +1,6 @@
+{"bug_type":"210","timestamp":"2026-12-12 10:00:07.00 +0530","os_version":"iPhone OS 18.2.1 (22C161)","incident_id":"MOCK-INCIDENT-I2C-07","name":"panic-full"}
+{
+  "product": "iPhone17,1",
+  "build": "iPhone OS 18.2.1 (22C161)",
+  "panicString": "panic(cpu 0 caller 0xfffffff020778899): AppleARMPE: i2c0 timeout during peripheral register transfer\nBacktrace (CPU 0)"
+}

@@ -1,0 +1,6 @@
+{"bug_type":"210","timestamp":"2026-12-17 10:00:02.00 +0530","os_version":"iPhone OS 18.2.1 (22C161)","incident_id":"MOCK-INCIDENT-TG0B-02","name":"panic-full"}
+{
+  "product": "iPhone17,1",
+  "build": "iPhone OS 18.2.1 (22C161)",
+  "panicString": "panic(cpu 1 caller 0xfffffff01b223344): userspace watchdog timeout: no successful checkins from thermalmonitord; Missing sensor(s): TG0B\nBacktrace (CPU 1)"
+}

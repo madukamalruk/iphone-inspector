@@ -7,6 +7,7 @@
 # Inspection outputs and real device dumps
 reports/
 *.ips
+!tests/fixtures/*.ips
 *.ips.synced
 *.panic
 *.crash

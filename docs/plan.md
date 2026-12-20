@@ -44,9 +44,9 @@
 - **Goal:** Pull/parse `.ips` panic & reset logs read-only and classify hardware faults using a curated signature database.
 - **Files touched:** `src/iphone_inspector/signatures/panic_signatures.json`, `src/iphone_inspector/analyzers/panic.py`, `tests/fixtures/*.ips`, `tests/test_panic.py`.
 - **Tasks:**
-  - [ ] Author `panic_signatures.json` with 12+ well-attributed signatures (`thermalmonitord`, `Missing sensor(s)`, `SMC PANIC`, `AOP PANIC`, `ANS2`/`NAND`, `SEP`, `i2c timeout`, `wlan`/`bluetoothd`, charging/audio flexes).
-  - [ ] Implement `.ips` JSON + header/panicString parser and 7/30/90-day severity scorer (`0 = Clean`, `1 = Investigate`, `2+ = Hard Stop`).
-  - [ ] Add `tests/fixtures/` anonymized sample `.ips` files and `tests/test_panic.py` verifying 8+ distinct hardware fault classifications + strict `erase=False` invariant.
+  - [x] Author `panic_signatures.json` with 12+ well-attributed signatures (`thermalmonitord`, `Missing sensor(s)`, `SMC PANIC`, `AOP PANIC`, `ANS2`/`NAND`, `SEP`, `i2c timeout`, `wlan`/`bluetoothd`, charging/audio flexes).
+  - [x] Implement `.ips` JSON + header/panicString parser and 7/30/90-day severity scorer (`0 = Clean`, `1 = Investigate`, `2+ = Hard Stop`).
+  - [x] Add `tests/fixtures/` anonymized sample `.ips` files and `tests/test_panic.py` verifying 8+ distinct hardware fault classifications + strict `erase=False` invariant.
 - **Verification Check:** `pytest tests/test_panic.py -v; pyright src tests; ruff check src tests`.
 
 ---

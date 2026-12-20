@@ -1,0 +1,6 @@
+{"bug_type":"298","timestamp":"2026-12-18 09:00:00.00 +0530","os_version":"iPhone OS 18.2.1 (22C161)","incident_id":"MOCK-INCIDENT-JETSAM-10","name":"JetsamEvent"}
+{
+  "product": "iPhone17,1",
+  "largestProcess": "com.apple.WebKit.WebContent",
+  "reason": "highwater"
+}

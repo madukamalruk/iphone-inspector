@@ -1,0 +1,6 @@
+{"bug_type":"210","timestamp":"2026-12-15 10:00:04.00 +0530","os_version":"iPhone OS 18.1.1 (22B91)","incident_id":"MOCK-INCIDENT-AOP-04","name":"panic-full"}
+{
+  "product": "iPhone17,1",
+  "build": "iPhone OS 18.1.1 (22B91)",
+  "panicString": "panic(cpu 3 caller 0xfffffff01d445566): AOP PANIC - sensor hub timeout waiting for inertial coprocessor\nBacktrace (CPU 3)"
+}

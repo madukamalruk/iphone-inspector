@@ -1,0 +1,6 @@
+{"bug_type":"210","timestamp":"2026-12-18 10:00:01.00 +0530","os_version":"iPhone OS 18.2.1 (22C161)","incident_id":"MOCK-INCIDENT-PRS0-01","name":"panic-full"}
+{
+  "product": "iPhone17,1",
+  "build": "iPhone OS 18.2.1 (22C161)",
+  "panicString": "panic(cpu 0 caller 0xfffffff01a112233): userspace watchdog timeout: no successful checkins from thermalmonitord (2 induced crashes) thermalmonitord: Missing sensor(s): Prs0\nBacktrace (CPU 0), Frame : Return Address"
+}

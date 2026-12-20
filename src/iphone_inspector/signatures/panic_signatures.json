@@ -1,0 +1,193 @@
+{
+  "schema_version": "1.0",
+  "attribution": "Curated clean-room database from public iFixit Wiki and open Apple kernel panic references.",
+  "signatures": [
+    {
+      "id": "thermal_missing_sensor_prs0",
+      "name": "Missing Barometer / Charge Port Sensor (Prs0)",
+      "subsystem": "Charging Port Flex / Barometer",
+      "severity": "AVOID",
+      "patterns": [
+        "Missing\\s+sensor\\(s\\):.*\\bPrs0\\b"
+      ],
+      "probable_cause": "Missing Prs0 sensor response during thermalmonitord poll, commonly caused by a damaged or aftermarket charging port flex assembly.",
+      "buyer_action": "Inspect charging port flex history and avoid unless professionally repaired with OEM parts and zero recurring panics.",
+      "source_ref": "iFixit Wiki — iPhone Panic Log Sensor Codes (Prs0)"
+    },
+    {
+      "id": "thermal_missing_sensor_mic1",
+      "name": "Missing Lower Microphone / Charge Flex Sensor (mic1)",
+      "subsystem": "Charging Port Flex / Primary Mic",
+      "severity": "AVOID",
+      "patterns": [
+        "Missing\\s+sensor\\(s\\):.*\\bmic1\\b"
+      ],
+      "probable_cause": "thermalmonitord lost communication with mic1 on the lower dock/charging flex.",
+      "buyer_action": "Test voice memos, speakerphone, and Lightning/USB-C port stability; treat recurring mic1 panics as hardware repair risk.",
+      "source_ref": "iFixit Wiki — iPhone Panic Log Sensor Codes (mic1)"
+    },
+    {
+      "id": "thermal_missing_sensor_tg0b",
+      "name": "Missing Battery Gas Gauge / Temp Sensor (TG0B)",
+      "subsystem": "Battery Connector / BMS / Logic Board",
+      "severity": "AVOID",
+      "patterns": [
+        "Missing\\s+sensor\\(s\\):.*\\bTG0B\\b"
+      ],
+      "probable_cause": "thermalmonitord failed to read battery thermistor TG0B — typically an aftermarket battery, damaged battery FPC, or BMS flex fault.",
+      "buyer_action": "Walk away or verify genuine battery replacement; TG0B drops trigger 3-minute reboot loops.",
+      "source_ref": "iFixit Wiki — iPhone Panic Log Sensor Codes (TG0B)"
+    },
+    {
+      "id": "thermal_missing_sensor_tg0v",
+      "name": "Missing Logic Board / Wireless Charging Sensor (TG0V)",
+      "subsystem": "Wireless Charging Coil / Rear Housing Flex",
+      "severity": "AVOID",
+      "patterns": [
+        "Missing\\s+sensor\\(s\\):.*\\bTG0V\\b"
+      ],
+      "probable_cause": "Missing TG0V thermistor, frequently seen after rear glass or housing swaps using non-OEM wireless charging coils.",
+      "buyer_action": "Inspect rear housing alignment, MagSafe/Qi charging, and avoid units with recurring TG0V panics.",
+      "source_ref": "iFixit Wiki — iPhone Panic Log Sensor Codes (TG0V)"
+    },
+    {
+      "id": "thermal_missing_sensor_generic",
+      "name": "Thermal Monitor Watchdog / Missing Sensor",
+      "subsystem": "Thermal Sensors / Flex Assemblies",
+      "severity": "AVOID",
+      "patterns": [
+        "thermalmonitord",
+        "Missing\\s+sensor\\(s\\)"
+      ],
+      "probable_cause": "Userspace watchdog timeout triggered because thermalmonitord could not poll one or more board/flex thermistors.",
+      "buyer_action": "Check the Missing sensor(s) token in the raw log; recurring thermalmonitord panics cause 180-second reboot loops.",
+      "source_ref": "iFixit Wiki — iPhone Kernel Panic Troubleshooting (thermalmonitord)"
+    },
+    {
+      "id": "smc_panic_power_rail",
+      "name": "SMC Panic / Power Management Rail Fault",
+      "subsystem": "System Management Controller / PMIC / Power Rails",
+      "severity": "HARD_STOP",
+      "patterns": [
+        "SMC\\s+PANIC",
+        "AppleSMC.*panic"
+      ],
+      "probable_cause": "System Management Controller assertion or power rail brownout/overcurrent fault on the logic board.",
+      "buyer_action": "HARD STOP: Indicates logic board PMIC, VDD_MAIN, or interposer solder damage. Walk away.",
+      "source_ref": "Apple Open Kernel Panic Reference / iFixit Wiki (SMC PANIC)"
+    },
+    {
+      "id": "aop_panic_sensor_hub",
+      "name": "Always-On Processor (AOP) Sensor Hub Panic",
+      "subsystem": "AOP Coprocessor / Motion & Proximity Bus",
+      "severity": "HARD_STOP",
+      "patterns": [
+        "AOP\\s+PANIC",
+        "AppleAOP"
+      ],
+      "probable_cause": "Always-On Processor panic caused by inertial/ambient sensor bus hangs or logic board interposer fractures.",
+      "buyer_action": "HARD STOP: Often requires logic board micro-soldering or sensor flex replacement. Walk away.",
+      "source_ref": "iFixit Wiki — AOP Panic Analysis"
+    },
+    {
+      "id": "ans2_nand_storage",
+      "name": "ANS2 NVMe / NAND Storage Controller Panic",
+      "subsystem": "NAND Flash / ANS2 Storage Controller",
+      "severity": "HARD_STOP",
+      "patterns": [
+        "AppleANS2NVMeController",
+        "\\bANS2\\b.*(?:NAND|timeout|panic)",
+        "NVMe.*panic"
+      ],
+      "probable_cause": "NVMe NAND storage controller timeout or I/O failure indicating failing flash memory or prior NAND swap.",
+      "buyer_action": "HARD STOP: Risk of sudden boot-loop and total data loss. Walk away.",
+      "source_ref": "Apple Open Kernel Storage Reference / iFixit Wiki (ANS2)"
+    },
+    {
+      "id": "sep_secure_enclave",
+      "name": "Secure Enclave Processor (SEP) Panic",
+      "subsystem": "Secure Enclave / Face ID / Biometric Pairing",
+      "severity": "HARD_STOP",
+      "patterns": [
+        "\\bSEP\\s+PANIC\\b",
+        "AppleSEPOS"
+      ],
+      "probable_cause": "Secure Enclave OS mailbox timeout or hardware fault affecting Face ID, Apple Pay, and device encryption keys.",
+      "buyer_action": "HARD STOP: Biometric/encryption subsystem fault on the SoC or paired components. Walk away.",
+      "source_ref": "Apple Platform Security / Public SEP Panic Documentation"
+    },
+    {
+      "id": "i2c_bus_timeout",
+      "name": "I2C Peripheral Bus Timeout",
+      "subsystem": "Logic Board I2C Bus / Flex Peripherals",
+      "severity": "AVOID",
+      "patterns": [
+        "\\bi2c\\d*\\s+timeout\\b",
+        "AppleARMPE.*i2c"
+      ],
+      "probable_cause": "An I2C peripheral bus hung due to liquid corrosion, shorted display/camera/charging flex, or pull-up resistor damage.",
+      "buyer_action": "Treat as serious board or peripheral short risk; inspect closely or walk away.",
+      "source_ref": "iFixit Wiki — iPhone I2C Timeout Panics"
+    },
+    {
+      "id": "wlan_bluetooth_baseband",
+      "name": "Wi-Fi / Bluetooth / Baseband Link Panic",
+      "subsystem": "RF Sandwich / Wi-Fi / Cellular Baseband",
+      "severity": "HARD_STOP",
+      "patterns": [
+        "AppleBCMWLAN",
+        "\\bwlan\\b.*(?:panic|link down)",
+        "bluetoothd.*watchdog",
+        "Baseband.*panic"
+      ],
+      "probable_cause": "Wi-Fi/BT PCIe link failure or cellular baseband crash, frequently seen after drop damage separating the sandwich board.",
+      "buyer_action": "HARD STOP: Sandwich-board RF solder separation causes intermittent Wi-Fi/cellular failure. Walk away.",
+      "source_ref": "iFixit Wiki — Sandwich Board RF & WLAN Panics"
+    },
+    {
+      "id": "audio_earpiece_prox_flex",
+      "name": "Audio Codec / Earpiece / Mic2 Flex Fault",
+      "subsystem": "Audio Codec / Top Speaker & Mic Flex",
+      "severity": "AVOID",
+      "patterns": [
+        "AppleCS42L",
+        "\\bmic2\\b.*(?:flex|error)",
+        "prox.*watchdog",
+        "earpiece.*flex"
+      ],
+      "probable_cause": "Audio codec or upper microphone/earpiece flex probe failure, common after screen repairs or moisture ingress.",
+      "buyer_action": "Test earpiece speaker, top mic, and proximity sensor; avoid if panic occurred recently.",
+      "source_ref": "iFixit Wiki — Audio & Earpiece Flex Panics"
+    },
+    {
+      "id": "charging_port_tristar_hydra",
+      "name": "USB-C / Hydra Charging Controller Fault",
+      "subsystem": "Hydra / Tristar Charging IC / USB-C Port",
+      "severity": "AVOID",
+      "patterns": [
+        "Hydra",
+        "Tristar",
+        "USB-C.*(?:fault|overcurrent)",
+        "AppleUSB.*panic"
+      ],
+      "probable_cause": "Charging IC or USB-C controller fault caused by uncertified chargers or liquid in the USB-C receptacle.",
+      "buyer_action": "Verify fast PD charging, data transfer, and accessory recognition; avoid if repeated.",
+      "source_ref": "iFixit Wiki — Hydra / USB-C Charging Faults"
+    },
+    {
+      "id": "gpu_display_dcp_panic",
+      "name": "Display Coprocessor (DCP) / GPU Panic",
+      "subsystem": "Display Coprocessor / OLED Panel / GPU",
+      "severity": "HARD_STOP",
+      "patterns": [
+        "DCP\\s+PANIC",
+        "AGX.*panic",
+        "IOMFB.*panic",
+        "DisplayCoprocessor"
+      ],
+      "probable_cause": "Display coprocessor or GPU fault, often tied to aftermarket OLED panels, cracked flex cables, or SoC graphics issues.",
+      "buyer_action": "HARD STOP: Screen/GPU instability is costly or unrepairable. Walk away.",
+      "source_ref": "Apple Open Kernel Display References (DCP / IOMFB)"
+    }
+  ]
+}
