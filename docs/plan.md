@@ -100,9 +100,9 @@
 - **Goal:** Package the complete application into a fast `< 2 s` portable `--onedir` Windows executable and run final verification.
 - **Files touched:** `src/iphone_inspector/desktop/launcher.py`, `src/iphone_inspector/__main__.py`, `packaging/iphone_inspector.spec`, `README.md`.
 - **Tasks:**
-  - [ ] Implement `desktop/launcher.py` starting loopback FastAPI + `PyWebView` (`edgechromium`) with `webview.token` injection and `--demo` / `--smoke-test` flags.
-  - [ ] Configure `packaging/iphone_inspector.spec` (`--onedir`, bundling `web_out`, `signatures`, `templates`, `pymobiledevice3` & `webview` data/DLLs; excluding `PyQt5`, `PyQt6`, `PySide6`, `gtk`).
-  - [ ] Build `.exe` (`pyinstaller packaging/iphone_inspector.spec --noconfirm`), run `.exe --demo --smoke-test`, run full test suite, and perform secret scan + code review gate.
+  - [x] Implement `desktop/launcher.py` starting loopback FastAPI + `PyWebView` (`edgechromium`) with `webview.token` injection and `--demo` / `--smoke-test` flags.
+  - [x] Configure `packaging/iphone_inspector.spec` (`--onedir`, bundling `web_out`, `signatures`, `templates`, `pymobiledevice3` & `webview` data/DLLs; excluding `PyQt5`, `PyQt6`, `PySide6`, `gtk`).
+  - [x] Build `.exe` (`pyinstaller packaging/iphone_inspector.spec --noconfirm`), run `.exe --demo --smoke-test`, run full test suite, and perform secret scan + code review gate.
 - **Verification Check:** All unit/API/UI checks green, built `.exe` launches cleanly in `--demo --smoke-test` mode, `git status` clean of secrets/artifacts.
 
 ---
