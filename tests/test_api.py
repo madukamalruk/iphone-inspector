@@ -1,0 +1,204 @@
+import json
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from iphone_inspector.api.app import create_app
+
+TEST_TOKEN = "test-launch-token-123"
+
+
+def _headers(token: str = TEST_TOKEN) -> dict[str, str]:
+    return {"X-Inspector-Token": token}
+
+
+def test_api_enforces_token_on_all_routes(tmp_path: Path) -> None:
+    app = create_app(token=TEST_TOKEN, reports_dir=tmp_path)
+    client = TestClient(app)
+
+    routes: list[tuple[str, str, dict[str, object] | None]] = [
+        ("GET", "/api/health", None),
+        ("GET", "/api/scenarios", None),
+        ("POST", "/api/scan", {"mode": "demo", "scenario_id": "clean_au_a3293"}),
+        (
+            "GET",
+            "/api/telemetry/stream?mode=demo&scenario_id=clean_au_a3293&interval_s=0.05&max_events=1",
+            None,
+        ),
+        (
+            "POST",
+            "/api/battery/wh-check",
+            {"claimed_health_pct": 95.0, "product_type": "iPhone17,1"},
+        ),
+        ("POST", "/api/import", {"filename": "note.txt", "content": "Test Score: 98"}),
+        ("POST", "/api/checklist/score", {"manual_statuses": {}}),
+        ("POST", "/api/report/export", {"notes": "test"}),
+        ("GET", "/api/credits", None),
+    ]
+
+    for method, path, payload in routes:
+        res_missing = client.request(method, path, json=payload)
+        assert res_missing.status_code == 401, f"Missing token allowed on {method} {path}"
+
+        res_wrong = client.request(
+            method, path, json=payload, headers=_headers("wrong-token")
+        )
+        assert res_wrong.status_code == 401, f"Wrong token allowed on {method} {path}"
+
+
+def test_api_happy_paths_and_report_export(tmp_path: Path) -> None:
+    app = create_app(token=TEST_TOKEN, reports_dir=tmp_path)
+    client = TestClient(app)
+
+    # 1. Health & security headers
+    health = client.get("/api/health", headers=_headers())
+    assert health.status_code == 200
+    assert health.json()["read_only"] is True
+    assert health.headers.get("cache-control") == "no-store"
+    assert health.headers.get("x-content-type-options") == "nosniff"
+
+    # 2. Scenarios
+    scenarios = client.get("/api/scenarios", headers=_headers())
+    assert scenarios.status_code == 200
+    scenario_ids = [s["id"] for s in scenarios.json()["scenarios"]]
+    assert scenario_ids == [
+        "clean_au_a3293",
+        "boosted_battery_panic",
+        "cut_sim_us_a3083_scam",
+    ]
+    assert "iPhone17,1" in scenarios.json()["battery_presets"]
+
+    # 3. Scan clean scenario, scam scenario, unknown scenario, and missing USB
+    scan_clean = client.post(
+        "/api/scan",
+        headers=_headers(),
+        json={"mode": "demo", "scenario_id": "clean_au_a3293", "settings_health_pct": 94.0},
+    )
+    assert scan_clean.status_code == 200
+    assert scan_clean.json()["buyer_score"]["verdict"] == "BUY"
+
+    scan_scam = client.post(
+        "/api/scan",
+        headers=_headers(),
+        json={
+            "mode": "demo",
+            "scenario_id": "cut_sim_us_a3083_scam",
+            "settings_health_pct": 99.0,
+        },
+    )
+    assert scan_scam.status_code == 200
+    assert scan_scam.json()["buyer_score"]["verdict"] == "WALK_AWAY"
+
+    scan_missing = client.post(
+        "/api/scan",
+        headers=_headers(),
+        json={"mode": "demo", "scenario_id": "unknown_id"},
+    )
+    assert scan_missing.status_code == 404
+
+    scan_usb = client.post(
+        "/api/scan",
+        headers=_headers(),
+        json={"mode": "usb"},
+    )
+    assert scan_usb.status_code == 503
+
+    # Re-scan clean for subsequent stateful checks
+    client.post(
+        "/api/scan",
+        headers=_headers(),
+        json={"mode": "demo", "scenario_id": "clean_au_a3293", "settings_health_pct": 94.0},
+    )
+
+    # 4. SSE 1 Hz stream (header + query param token)
+    sse_url = (
+        "/api/telemetry/stream?mode=demo&scenario_id=clean_au_a3293"
+        "&interval_s=0.05&max_events=3"
+    )
+    with client.stream("GET", sse_url, headers=_headers()) as stream_res:
+        assert stream_res.status_code == 200
+        assert stream_res.headers["content-type"].startswith("text/event-stream")
+        data_lines = [
+            line for line in stream_res.iter_lines() if line.startswith("data:")
+        ]
+        assert len(data_lines) == 3
+        first_event = json.loads(data_lines[0].removeprefix("data:").strip())
+        assert "voltage_mv" in first_event
+
+    with client.stream(
+        "GET", f"{sse_url}&token={TEST_TOKEN}"
+    ) as stream_query_res:
+        assert stream_query_res.status_code == 200
+
+    # 5. Battery Wh check
+    wh_boost = client.post(
+        "/api/battery/wh-check",
+        headers=_headers(),
+        json={
+            "claimed_health_pct": 100.0,
+            "measured_wh": 6.8,
+            "product_type": "iPhone17,1",
+        },
+    )
+    assert wh_boost.status_code == 200
+    assert wh_boost.json()["finding"]["code"] == "WH_BOOST_SUSPECTED"
+
+    wh_bad = client.post(
+        "/api/battery/wh-check",
+        headers=_headers(),
+        json={
+            "claimed_health_pct": 100.0,
+            "product_type": "iPhone17,1",
+            "start_soc_pct": 80.0,
+            "end_soc_pct": 20.0,
+        },
+    )
+    assert wh_bad.status_code == 400
+
+    # 6. Import + correlation
+    imp = client.post(
+        "/api/import",
+        headers=_headers(),
+        json={
+            "filename": "3utools_fake.txt",
+            "content": (
+                "3uTools Verification Report\n"
+                "Serial Number: WRONG99999999\n"
+                "Test Score: 98\n"
+            ),
+        },
+    )
+    assert imp.status_code == 200
+    assert any(
+        f["code"] == "IMPORT_DEVICE_MISMATCH" for f in imp.json()["correlation_findings"]
+    )
+
+    # 7. Checklist score update
+    score_res = client.post(
+        "/api/checklist/score",
+        headers=_headers(),
+        json={"manual_statuses": {"live_erase_activation": "FAIL"}},
+    )
+    assert score_res.status_code == 200
+    assert score_res.json()["verdict"] == "WALK_AWAY"
+
+    # 8. Report export
+    export_res = client.post(
+        "/api/report/export",
+        headers=_headers(),
+        json={"notes": "Shop check completed."},
+    )
+    assert export_res.status_code == 200
+    export_body = export_res.json()
+    assert export_body["filename"].endswith(".html")
+    saved = Path(export_body["saved_path"])
+    assert saved.exists()
+    assert saved.resolve().is_relative_to(tmp_path.resolve())
+    assert "<!DOCTYPE html>" in export_body["html"]
+
+    # 9. Credits
+    credits_res = client.get("/api/credits", headers=_headers())
+    assert credits_res.status_code == 200
+    names = {item["name"] for item in credits_res.json()["libraries"]}
+    assert "pymobiledevice3" in names
+    assert "clean_room_notice" in credits_res.json()

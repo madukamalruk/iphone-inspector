@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>iPhone Inspector Report — {{ bundle.snapshot.identity.marketing_name or bundle.snapshot.identity.product_type }} ({{ bundle.snapshot.identity.serial_number or "Unknown Serial" }})</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --border: #cbd5e1;
+      --text: #0f172a;
+      --muted: #475569;
+      --pass: #15803d;
+      --pass-bg: #dcfce7;
+      --info: #1d4ed8;
+      --info-bg: #dbeafe;
+      --caution: #b45309;
+      --caution-bg: #fef3c7;
+      --avoid: #c2410c;
+      --avoid-bg: #ffedd5;
+      --hard-stop: #b91c1c;
+      --hard-stop-bg: #fee2e2;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      font-family: var(--sans);
+      color: var(--text);
+      background: var(--bg);
+      line-height: 1.45;
+      font-size: 13px;
+    }
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 28px;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      border-bottom: 2px solid var(--text);
+      padding-bottom: 16px;
+      margin-bottom: 20px;
+    }
+    h1 { margin: 0 0 4px 0; font-size: 20px; letter-spacing: -0.02em; }
+    h2 {
+      margin: 22px 0 10px 0;
+      font-size: 14px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 4px;
+    }
+    .subtitle { color: var(--muted); font-size: 12px; }
+    .mono { font-family: var(--mono); font-size: 12px; }
+    .verdict-box {
+      text-align: right;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      min-width: 190px;
+    }
+    .verdict-BUY { background: var(--pass-bg); color: var(--pass); border-color: #86efac; }
+    .verdict-NEGOTIATE { background: var(--caution-bg); color: var(--caution); border-color: #fcd34d; }
+    .verdict-WALK_AWAY { background: var(--hard-stop-bg); color: var(--hard-stop); border-color: #fca5a5; }
+    .verdict-score { font-size: 24px; font-weight: 700; line-height: 1.1; }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 700;
+      font-size: 11px;
+      text-transform: uppercase;
+    }
+    .badge-PASS { background: var(--pass-bg); color: var(--pass); }
+    .badge-INFO { background: var(--info-bg); color: var(--info); }
+    .badge-CAUTION { background: var(--caution-bg); color: var(--caution); }
+    .badge-AVOID { background: var(--avoid-bg); color: var(--avoid); }
+    .badge-HARD_STOP, .badge-FAIL { background: var(--hard-stop-bg); color: var(--hard-stop); }
+    .badge-PENDING, .badge-NA { background: #e2e8f0; color: #334155; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px 20px;
+    }
+    .kv {
+      display: flex;
+      justify-content: space-between;
+      border-bottom: 1px dashed #e2e8f0;
+      padding: 4px 0;
+      gap: 12px;
+    }
+    .kv-label { color: var(--muted); font-weight: 600; }
+    .callout {
+      padding: 10px 14px;
+      border-radius: 6px;
+      margin: 12px 0;
+      border-left: 4px solid var(--hard-stop);
+      background: var(--hard-stop-bg);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 8px;
+      font-size: 12px;
+    }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 6px 8px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th { background: #f1f5f9; font-weight: 700; }
+    pre {
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 10px;
+      border-radius: 6px;
+      overflow-x: auto;
+      font-family: var(--mono);
+      font-size: 11px;
+      white-space: pre-wrap;
+    }
+    .section { break-inside: avoid; }
+    .notes-box {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px 12px;
+      white-space: pre-wrap;
+    }
+    footer {
+      margin-top: 24px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 11px;
+    }
+    @page { size: A4; margin: 12mm; }
+    @media print {
+      body { background: #ffffff; padding: 0; }
+      .container { border: none; padding: 0; max-width: none; }
+      a { color: inherit; text-decoration: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>iPhone Inspector — Pre-Purchase Diagnostic Report</h1>
+        <div class="subtitle">
+          Generated: <span class="mono">{{ bundle.generated_at.isoformat() }}</span> |
+          Mode: <span class="mono">{{ bundle.snapshot.source_mode | upper }}</span> |
+          Read-Only Verification (Zero Write Operations)
+        </div>
+      </div>
+      <div class="verdict-box verdict-{{ bundle.buyer_score.verdict }}">
+        <div class="verdict-score">{{ bundle.buyer_score.score }}/100</div>
+        <div><strong>VERDICT: {{ bundle.buyer_score.verdict }}</strong></div>
+        <div class="subtitle">Severity: {{ bundle.buyer_score.overall_severity }}</div>
+      </div>
+    </header>
+
+    {% if bundle.buyer_score.hard_stop_reasons %}
+    <div class="callout section">
+      <strong>HARD STOP TRIGGERS:</strong>
+      <ul style="margin: 6px 0 0 18px; padding: 0;">
+        {% for reason in bundle.buyer_score.hard_stop_reasons %}
+        <li>{{ reason }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+
+    <section class="section">
+      <h2>1. Device Identity &amp; Region Scam Guard (M1)</h2>
+      <div class="grid">
+        <div class="kv"><span class="kv-label">Device Name</span><span>{{ bundle.snapshot.identity.device_name or "N/A" }}</span></div>
+        <div class="kv"><span class="kv-label">Marketing / Product</span><span>{{ bundle.region.product_family }} ({{ bundle.snapshot.identity.product_type or "N/A" }})</span></div>
+        <div class="kv"><span class="kv-label">Serial Number</span><span class="mono">{{ bundle.snapshot.identity.serial_number or "N/A" }}</span></div>
+        <div class="kv"><span class="kv-label">IMEI / IMEI2</span><span class="mono">{{ bundle.snapshot.identity.imei or "N/A" }} / {{ bundle.snapshot.identity.imei2 or "N/A" }}</span></div>
+        <div class="kv"><span class="kv-label">Model / Region</span><span class="mono">{{ bundle.snapshot.identity.model_number or "N/A" }} ({{ bundle.region.region_code or "N/A" }})</span></div>
+        <div class="kv"><span class="kv-label">Regulatory A-Number</span><span class="mono">{{ bundle.region.a_number or "N/A" }} — {{ bundle.region.sim_hardware }}</span></div>
+        <div class="kv"><span class="kv-label">iOS / Build</span><span class="mono">{{ bundle.snapshot.identity.product_version or "N/A" }} ({{ bundle.snapshot.identity.build_version or "N/A" }})</span></div>
+        <div class="kv"><span class="kv-label">Supervised (MDM)</span><span>{{ "YES (HARD STOP)" if bundle.region.is_supervised else "No" }}</span></div>
+        <div class="kv"><span class="kv-label">Carrier Lock Hint</span><span>{{ bundle.snapshot.identity.carrier_lock_hint or "N/A" }}</span></div>
+        <div class="kv"><span class="kv-label">TRCSL SMS ({{ bundle.region.trcsl_sms_number }})</span><span class="mono">{{ bundle.region.trcsl_sms_text or "Invalid/Missing IMEI" }}</span></div>
+      </div>
+      {% if bundle.region.findings %}
+      <table>
+        <thead><tr><th>Severity</th><th>Code</th><th>Finding</th><th>Detail</th></tr></thead>
+        <tbody>
+          {% for f in bundle.region.findings %}
+          <tr>
+            <td><span class="badge badge-{{ f.severity }}">{{ f.severity }}</span></td>
+            <td class="mono">{{ f.code }}</td>
+            <td>{{ f.title }}</td>
+            <td>{{ f.detail }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% endif %}
+    </section>
+
+    <section class="section">
+      <h2>2. Deep Battery Forensics &amp; Wh Comparator (M2)</h2>
+      {% if bundle.battery %}
+      <div class="grid">
+        <div class="kv"><span class="kv-label">Design Capacity</span><span class="mono">{{ bundle.battery.design_capacity_mah or "N/A" }} mAh</span></div>
+        <div class="kv"><span class="kv-label">Nominal / Raw Max</span><span class="mono">{{ bundle.battery.nominal_charge_capacity_mah or "N/A" }} / {{ bundle.battery.apple_raw_max_capacity_mah or "N/A" }} mAh</span></div>
+        <div class="kv"><span class="kv-label">Effective Real Health</span><span class="mono">{{ bundle.battery.effective_real_health_pct or "N/A" }}%</span></div>
+        <div class="kv"><span class="kv-label">Settings Claim / Gap</span><span class="mono">{{ bundle.battery.settings_health_pct or "N/A" }}% ({{ bundle.battery.settings_gap_pct if bundle.battery.settings_gap_pct is not none else "N/A" }} pp)</span></div>
+        <div class="kv"><span class="kv-label">Cycle Count</span><span class="mono">{{ bundle.battery.cycle_count if bundle.battery.cycle_count is not none else "N/A" }}</span></div>
+        <div class="kv"><span class="kv-label">Voltage / Current / Temp</span><span class="mono">{{ bundle.battery.voltage_mv or "N/A" }} mV / {{ bundle.battery.instant_amperage_ma if bundle.battery.instant_amperage_ma is not none else "N/A" }} mA / {{ bundle.battery.temperature_c if bundle.battery.temperature_c is not none else "N/A" }} °C</span></div>
+      </div>
+      {% if bundle.wh_check %}
+      <div class="kv" style="margin-top: 8px;">
+        <span class="kv-label">USB-C Wh Check ({{ bundle.wh_check.start_soc_pct | int }}%→{{ bundle.wh_check.end_soc_pct | int }}%)</span>
+        <span class="mono">Expected {{ bundle.wh_check.expected_min_wh }}–{{ bundle.wh_check.expected_max_wh }} Wh | Measured: {{ bundle.wh_check.measured_wh if bundle.wh_check.measured_wh is not none else "N/A" }} Wh (Est. {{ bundle.wh_check.estimated_health_mid_pct if bundle.wh_check.estimated_health_mid_pct is not none else "N/A" }}%)</span>
+      </div>
+      {% endif %}
+      <table>
+        <thead><tr><th>Severity</th><th>Code</th><th>Finding</th><th>Detail</th></tr></thead>
+        <tbody>
+          {% for f in bundle.battery.findings %}
+          <tr>
+            <td><span class="badge badge-{{ f.severity }}">{{ f.severity }}</span></td>
+            <td class="mono">{{ f.code }}</td>
+            <td>{{ f.title }}</td>
+            <td>{{ f.detail }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p>Battery telemetry unavailable.</p>
+      {% endif %}
+    </section>
+
+    <section class="section">
+      <h2>3. Kernel Panic &amp; Reset Log Analysis (M3)</h2>
+      <div class="grid">
+        <div class="kv"><span class="kv-label">Panic Verdict</span><span><span class="badge badge-{{ bundle.panic.overall_severity }}">{{ bundle.panic.verdict_label }}</span></span></div>
+        <div class="kv"><span class="kv-label">Panic Counts (Total / 7d / 30d / 90d)</span><span class="mono">{{ bundle.panic.panic_full_total }} / {{ bundle.panic.panic_7d_count }} / {{ bundle.panic.panic_30d_count }} / {{ bundle.panic.panic_90d_count }}</span></div>
+      </div>
+      {% if bundle.panic.parsed_logs %}
+      <table>
+        <thead><tr><th>Filename</th><th>Type</th><th>Severity</th><th>Matched Signatures</th></tr></thead>
+        <tbody>
+          {% for log in bundle.panic.parsed_logs %}
+          <tr>
+            <td class="mono">{{ log.filename }}</td>
+            <td class="mono">{{ log.log_type }}</td>
+            <td><span class="badge badge-{{ log.severity }}">{{ log.severity }}</span></td>
+            <td>
+              {% if log.matched_signatures %}
+                {% for sig in log.matched_signatures %}
+                  <div><strong>{{ sig.name }}</strong> ({{ sig.subsystem }})</div>
+                {% endfor %}
+              {% else %}
+                None
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% for log in bundle.panic.parsed_logs %}
+        {% if log.log_type == "panic_full" and log.excerpt %}
+        <pre>{{ log.filename }}:
+{{ log.excerpt }}</pre>
+        {% endif %}
+      {% endfor %}
+      {% endif %}
+    </section>
+
+    <section class="section">
+      <h2>4. Security, MDM &amp; Configuration Profile Audit (M4)</h2>
+      <table>
+        <thead><tr><th>Severity</th><th>Code</th><th>Finding</th><th>Detail</th></tr></thead>
+        <tbody>
+          {% for f in bundle.security.findings %}
+          <tr>
+            <td><span class="badge badge-{{ f.severity }}">{{ f.severity }}</span></td>
+            <td class="mono">{{ f.code }}</td>
+            <td>{{ f.title }}</td>
+            <td>{{ f.detail }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+
+    {% if bundle.imports %}
+    <section class="section">
+      <h2>5. External Imported Reports (3uTools / iMazing / .ips)</h2>
+      <table>
+        <thead><tr><th>File</th><th>Format</th><th>Serial</th><th>Severity</th><th>Details</th></tr></thead>
+        <tbody>
+          {% for imp in bundle.imports %}
+          <tr>
+            <td class="mono">{{ imp.filename }}</td>
+            <td class="mono">{{ imp.source_format }}</td>
+            <td class="mono">{{ imp.serial_number or "N/A" }}</td>
+            <td><span class="badge badge-{{ imp.overall_severity }}">{{ imp.overall_severity }}</span></td>
+            <td>Score: {{ imp.verification_score if imp.verification_score is not none else "N/A" }} | Changed Parts: {{ imp.changed_parts | join(", ") if imp.changed_parts else "None" }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+    {% endif %}
+
+    <section class="section">
+      <h2>6. 30-Minute Buyer Inspection Checklist ({{ bundle.buyer_score.completed_count }}/13 Completed)</h2>
+      <table>
+        <thead><tr><th>#</th><th>Stage</th><th>Type</th><th>Weight</th><th>Status</th><th>Points</th><th>Note</th></tr></thead>
+        <tbody>
+          {% for item in bundle.buyer_score.items %}
+          <tr>
+            <td>{{ item.order }}</td>
+            <td>{{ item.title }}</td>
+            <td>{{ item.kind | upper }}</td>
+            <td class="mono">{{ item.weight }}</td>
+            <td><span class="badge badge-{{ item.status }}">{{ item.status }}</span></td>
+            <td class="mono">{{ item.earned_points }}</td>
+            <td>{{ item.note }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+
+    {% if bundle.notes %}
+    <section class="section">
+      <h2>7. Inspector Notes</h2>
+      <div class="notes-box">{{ bundle.notes }}</div>
+    </section>
+    {% endif %}
+
+    <footer class="section">
+      <strong>Open-Source Credits &amp; Clean-Room Attributions:</strong>
+      {% for lib in credits %}
+        {{ lib.name }} ({{ lib.license }}){% if not loop.last %}, {% endif %}
+      {% endfor %}.
+      Public panic patterns sourced from iFixit Wiki &amp; Apple kernel references. Zero code or binaries copied from closed-source utilities.
+    </footer>
+  </div>
+</body>
+</html>

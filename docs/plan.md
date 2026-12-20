@@ -67,9 +67,9 @@
 - **Goal:** Expose token-guarded REST + 1 Hz SSE telemetry endpoints and generate self-contained dated HTML/print-PDF reports.
 - **Files touched:** `src/iphone_inspector/api/app.py`, `src/iphone_inspector/api/routes.py`, `src/iphone_inspector/reporting/html_report.py`, `src/iphone_inspector/reporting/templates/report.html.j2`, `tests/test_api.py`, `tests/test_reporting.py`.
 - **Tasks:**
-  - [ ] Build FastAPI app enforcing `X-Inspector-Token` on all `/api/*` endpoints, with endpoints for `/api/scan`, `/api/scenarios`, `/api/telemetry/stream` (1 Hz SSE), `/api/battery/wh-check`, `/api/import`, `/api/checklist/score`, `/api/report/export`, `/api/credits`.
-  - [ ] Build standalone Jinja2 HTML report exporter (`@media print` PDF-ready) saving to gitignored `reports/`.
-  - [ ] Write API security (`401` without token, `200` with token) and report export tests.
+  - [x] Build FastAPI app enforcing `X-Inspector-Token` on all `/api/*` endpoints, with endpoints for `/api/scan`, `/api/scenarios`, `/api/telemetry/stream` (1 Hz SSE), `/api/battery/wh-check`, `/api/import`, `/api/checklist/score`, `/api/report/export`, `/api/credits`.
+  - [x] Build standalone Jinja2 HTML report exporter (`@media print` PDF-ready) saving to gitignored `reports/`.
+  - [x] Write API security (`401` without token, `200` with token) and report export tests.
 - **Verification Check:** `pytest tests/test_api.py tests/test_reporting.py -v; pyright src tests; ruff check src tests`.
 
 ---
