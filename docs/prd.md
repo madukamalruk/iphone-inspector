@@ -140,3 +140,12 @@ Reads raw `AppleSmartBattery` / `IOPMPowerSource` telemetry via async `Diagnosti
 ### Resolved Decisions
 1. **UI Language Preference:** Pure technical English (1:1 alignment with iOS Settings, 3uTools, and iMazing terminology).
 2. **Windows `.exe` Distribution Mode:** PyInstaller `--onedir` portable folder (`< 2 s` cold startup, minimal Windows Defender false positives).
+
+---
+
+## 7. v1.1 Scope Additions & Audit Hardening
+- **Model Number Prefix Decoder (`M1`):** Decode first-letter model prefixes (`M` Brand New Retail, `F` Apple Certified Refurbished, `N` Apple Replacement Unit, `P` Personalized/Engraved, `3` Store Demo Unit).
+- **Manual A-Number Confirmation (`M1`):** Allow confirming the physical A-number engraved inside the USB-C port / `Settings -> About` when iOS `lockdownd` omits `RegulatoryModelNumber`, updating `M1` and buyer score immediately.
+- **Device Color Decoder & iPhone 12–16 Presets (`M1` & `M2`):** Decode raw Apple `DeviceColor` / `EnclosureColor` identifiers into human-readable names and cover iPhone 12, 13, 14, 15, and 16 battery presets with fallback to the connected device's actual `DesignCapacity`.
+- **Expanded Curated Panic Signatures (`M3`):** Expand `signatures/panic_signatures.json` to `25+` public hardware fault signatures (Camera ISP, NFC/Stockholm, PMU, Display/Backlight PMU, MikeyBus, SIO, `watchdogd`, `AOP_EXC`, iBoot, Pearl/Face ID, Baseband, AGX GPU).
+- **Windows Apple USB Service Pre-Flight & Report Open/Reveal (`M5`):** Surface non-blocking `Apple Mobile Device Service` readiness in `/api/health` + UI, and allow opening or revealing exported reports strictly confined inside `reports/`.

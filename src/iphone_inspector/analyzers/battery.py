@@ -33,10 +33,32 @@ class BatteryPreset:
 
 
 BATTERY_PRESETS: dict[str, BatteryPreset] = {
+    # iPhone 16 family
     "iPhone17,1": BatteryPreset("iPhone17,1", "iPhone 16 Pro", 3582),
     "iPhone17,2": BatteryPreset("iPhone17,2", "iPhone 16 Pro Max", 4685),
+    "iPhone17,3": BatteryPreset("iPhone17,3", "iPhone 16", 3561),
+    "iPhone17,4": BatteryPreset("iPhone17,4", "iPhone 16 Plus", 4674),
+    "iPhone17,5": BatteryPreset("iPhone17,5", "iPhone 16e", 4005),
+    # iPhone 15 family
     "iPhone16,1": BatteryPreset("iPhone16,1", "iPhone 15 Pro", 3274),
     "iPhone16,2": BatteryPreset("iPhone16,2", "iPhone 15 Pro Max", 4422),
+    "iPhone15,4": BatteryPreset("iPhone15,4", "iPhone 15", 3349),
+    "iPhone15,5": BatteryPreset("iPhone15,5", "iPhone 15 Plus", 4383),
+    # iPhone 14 family
+    "iPhone15,2": BatteryPreset("iPhone15,2", "iPhone 14 Pro", 3200),
+    "iPhone15,3": BatteryPreset("iPhone15,3", "iPhone 14 Pro Max", 4323),
+    "iPhone14,7": BatteryPreset("iPhone14,7", "iPhone 14", 3279),
+    "iPhone14,8": BatteryPreset("iPhone14,8", "iPhone 14 Plus", 4325),
+    # iPhone 13 family
+    "iPhone14,2": BatteryPreset("iPhone14,2", "iPhone 13 Pro", 3095),
+    "iPhone14,3": BatteryPreset("iPhone14,3", "iPhone 13 Pro Max", 4352),
+    "iPhone14,4": BatteryPreset("iPhone14,4", "iPhone 13 mini", 2406),
+    "iPhone14,5": BatteryPreset("iPhone14,5", "iPhone 13", 3227),
+    # iPhone 12 family
+    "iPhone13,1": BatteryPreset("iPhone13,1", "iPhone 12 mini", 2227),
+    "iPhone13,2": BatteryPreset("iPhone13,2", "iPhone 12", 2815),
+    "iPhone13,3": BatteryPreset("iPhone13,3", "iPhone 12 Pro", 2815),
+    "iPhone13,4": BatteryPreset("iPhone13,4", "iPhone 12 Pro Max", 3687),
 }
 
 
@@ -164,7 +186,9 @@ def _decode_temperature_c(value: Any) -> float | None:
     else:
         return None
 
-    if abs(numeric) > 1000:
+    if 25000 <= numeric <= 36000:
+        return round(numeric / 100.0 - 273.15, 2)
+    if abs(numeric) >= 600:
         return round(numeric / 100.0, 2)
     if abs(numeric) > 100:
         return round(numeric / 10.0, 2)
@@ -172,6 +196,8 @@ def _decode_temperature_c(value: Any) -> float | None:
 
 
 def _decode_manufacture_date(value: Any) -> date | None:
+    if isinstance(value, (bytes, bytearray)):
+        value = value.decode("utf-8", errors="ignore")
     if isinstance(value, datetime):
         return value.date()
     if isinstance(value, date):

@@ -208,6 +208,10 @@ def _match_signatures(
     )
     if has_specific_thermal:
         matched = [sig for sig in matched if sig.id != "thermal_missing_sensor_generic"]
+    if len(matched) > 1:
+        non_watchdog = [sig for sig in matched if sig.id != "watchdogd_userspace_hang"]
+        if non_watchdog:
+            matched = non_watchdog
     return matched
 
 

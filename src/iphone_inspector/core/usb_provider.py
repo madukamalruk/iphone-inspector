@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+import sys
 import tempfile
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -67,14 +69,62 @@ def _int_or_none(val: Any) -> int | None:
 
 def _derive_carrier_lock_hint(values: Mapping[str, Any]) -> str:
     sim_status = _str_or_empty(values.get("SIMStatus"))
-    activation = _str_or_empty(values.get("ActivationState"))
-    if values.get("CarrierBundleInfoArray"):
-        return "Verify Settings -> About -> Carrier Lock ('No SIM restrictions')"
-    if sim_status and "locked" in sim_status.lower():
+    lowered_sim = sim_status.lower()
+    if sim_status and any(
+        token in lowered_sim for token in ("carrierlock", "simlock", "networklocked", "locked")
+    ) and "unlocked" not in lowered_sim:
         return f"SIMStatus reports {sim_status}"
-    if activation == "Activated":
-        return "Verify Settings -> About -> Carrier Lock ('No SIM restrictions')"
+
+    for key in ("CarrierLockStatus", "SIMLockStatus", "LockStatus"):
+        val = _str_or_empty(values.get(key))
+        lowered_val = val.lower()
+        if (
+            val
+            and "lock" in lowered_val
+            and "unlocked" not in lowered_val
+            and "no sim restrictions" not in lowered_val
+        ):
+            return f"{key}: {val}"
     return ""
+
+
+def check_windows_apple_usb_service() -> dict[str, Any]:
+    """Check Apple Mobile Device Service status on Windows 11 safely without blocking."""
+    service_name = "Apple Mobile Device Service"
+    if sys.platform != "win32":
+        return {
+            "platform": sys.platform,
+            "service_name": service_name,
+            "available": False,
+            "status": "unsupported_platform",
+            "detail": "Windows Apple Mobile Device Service check applies to Windows hosts only.",
+        }
+    try:
+        import psutil
+
+        svc = psutil.win_service_get(service_name)
+        status = str(svc.status()).lower()
+        running = status == "running"
+        return {
+            "platform": sys.platform,
+            "service_name": service_name,
+            "available": running,
+            "status": status,
+            "detail": (
+                "Apple Mobile Device Service is running."
+                if running
+                else f"Apple Mobile Device Service status is '{status}' "
+                "(start service or open Apple Devices/iTunes)."
+            ),
+        }
+    except Exception as exc:
+        return {
+            "platform": sys.platform,
+            "service_name": service_name,
+            "available": False,
+            "status": "not_found",
+            "detail": f"Apple Mobile Device Service unavailable ({type(exc).__name__}).",
+        }
 
 
 class UsbDeviceProvider:
@@ -171,6 +221,7 @@ class UsbDeviceProvider:
             imei2=_str_or_empty(values.get("InternationalMobileEquipmentIdentity2")),
             total_disk_capacity_bytes=disk_bytes,
             device_color=_str_or_empty(values.get("DeviceColor")),
+            enclosure_color=_str_or_empty(values.get("DeviceEnclosureColor")),
             product_version=_str_or_empty(values.get("ProductVersion")),
             build_version=_str_or_empty(values.get("BuildVersion")),
             activation_state=_str_or_empty(values.get("ActivationState")),
@@ -182,21 +233,24 @@ class UsbDeviceProvider:
         )
 
     async def _read_battery(self, client: Any) -> RawBatteryTelemetry:
+        async with self._diagnostics_factory(lockdown=client) as diag:
+            return await self._read_battery_from_diag(diag)
+
+    async def _read_battery_from_diag(self, diag: Any) -> RawBatteryTelemetry:
         from iphone_inspector.analyzers.battery import normalize_battery_payload
 
-        async with self._diagnostics_factory(lockdown=client) as diag:
-            payload = await diag.get_battery()
-            if not isinstance(payload, Mapping) or (
-                "DesignCapacity" not in payload
-                and "BatteryData" not in payload
-                and "NominalChargeCapacity" not in payload
-            ):
-                fallback = await diag.ioregistry(name="AppleSmartBattery")
-                if isinstance(fallback, Mapping):
-                    merged = dict(payload) if isinstance(payload, Mapping) else {}
-                    merged.update(fallback)
-                    payload = merged
-            return normalize_battery_payload(payload if isinstance(payload, Mapping) else {})
+        payload = await diag.get_battery()
+        if not isinstance(payload, Mapping) or (
+            "DesignCapacity" not in payload
+            and "BatteryData" not in payload
+            and "NominalChargeCapacity" not in payload
+        ):
+            fallback = await diag.ioregistry(name="AppleSmartBattery")
+            if isinstance(fallback, Mapping):
+                merged = dict(payload) if isinstance(payload, Mapping) else {}
+                merged.update(fallback)
+                payload = merged
+        return normalize_battery_payload(payload if isinstance(payload, Mapping) else {})
 
     async def _read_crash_logs(self, client: Any) -> list[RawCrashLog]:
         from iphone_inspector.analyzers.panic import build_safe_crash_pull_kwargs
@@ -237,11 +291,17 @@ class UsbDeviceProvider:
 
         profiles: list[ConfigurationProfile] = []
         metadata = response.get("ProfileMetadata")
+        manifest = response.get("ProfileManifest")
         if isinstance(metadata, Mapping):
             for identifier, raw_profile in metadata.items():
                 if isinstance(raw_profile, Mapping):
                     enriched = dict(raw_profile)
                     enriched.setdefault("PayloadIdentifier", str(identifier))
+                    if isinstance(manifest, Mapping):
+                        manifest_entry = manifest.get(identifier)
+                        if isinstance(manifest_entry, Mapping):
+                            for m_key, m_val in manifest_entry.items():
+                                enriched.setdefault(m_key, m_val)
                     profiles.append(normalize_profile_payload(enriched))
         return profiles
 
@@ -254,6 +314,24 @@ class UsbDeviceProvider:
         client = await self._open_lockdown(udid)
         async with client:
             return await self._read_battery(client)
+
+    async def stream_battery_telemetry(
+        self,
+        udid: str | None = None,
+        *,
+        interval_s: float = 1.0,
+        max_events: int | None = None,
+    ) -> AsyncIterator[RawBatteryTelemetry]:
+        """Stream battery telemetry over a single persistent lockdown/diagnostics session."""
+        client = await self._open_lockdown(udid)
+        async with client, self._diagnostics_factory(lockdown=client) as diag:
+            tick = 0
+            while max_events is None or tick < max_events:
+                yield await self._read_battery_from_diag(diag)
+                tick += 1
+                if max_events is not None and tick >= max_events:
+                    break
+                await asyncio.sleep(interval_s)
 
     async def pull_crash_logs(self, udid: str | None = None) -> list[RawCrashLog]:
         client = await self._open_lockdown(udid)

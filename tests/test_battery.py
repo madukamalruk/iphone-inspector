@@ -364,3 +364,30 @@ async def test_mock_provider_battery_integration() -> None:
     assert any(
         f.code == "BATTERY_IMPLAUSIBLE_HIGH_HEALTH_CYCLES" for f in scam_res.findings
     )
+
+
+def test_iphone_12_13_14_presets_and_centikelvin_bytes_mfg() -> None:
+    wh_13 = evaluate_wh_check(
+        claimed_health_pct=100.0,
+        product_type="iPhone14,5",
+        start_soc_pct=20.0,
+        end_soc_pct=80.0,
+    )
+    assert wh_13.design_capacity_mah == 3227
+    assert wh_13.expected_min_wh == pytest.approx(8.22, abs=0.1)
+
+    wh_12 = evaluate_wh_check(
+        claimed_health_pct=100.0,
+        product_type="iPhone13,2",
+    )
+    assert wh_12.design_capacity_mah == 2815
+
+    raw = {
+        "DesignCapacity": 3227,
+        "NominalChargeCapacity": 2743,
+        "Temperature": 29815,  # centi-Kelvin -> 25.0 C
+        "ManufactureDate": b"20230514",
+    }
+    telemetry = normalize_battery_payload(raw)
+    assert telemetry.temperature_c == pytest.approx(25.0, abs=0.1)
+    assert telemetry.manufacture_date == date(2023, 5, 14)

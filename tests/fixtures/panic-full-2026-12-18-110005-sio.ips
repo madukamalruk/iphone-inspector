@@ -1,0 +1,6 @@
+{"bug_type":"210","timestamp":"2026-12-18 11:00:05.00 +0530","os_version":"iPhone OS 18.2.1 (22C161)","incident_id":"MOCK-INCIDENT-SIO-15","name":"panic-full"}
+{
+  "product": "iPhone17,1",
+  "build": "iPhone OS 18.2.1 (22C161)",
+  "panicString": "panic(cpu 3 caller 0xfffffff027556677): AppleSIO: SIO PANIC DMA ring buffer stalled\nBacktrace (CPU 3)"
+}

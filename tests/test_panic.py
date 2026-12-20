@@ -20,8 +20,8 @@ FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
 def test_load_panic_signatures_schema_and_count() -> None:
     schema_version, signatures = load_panic_signatures()
-    assert schema_version == "1.0"
-    assert len(signatures) >= 12
+    assert schema_version == "1.1"
+    assert len(signatures) >= 25
     ids = [sig.id for sig in signatures]
     assert len(ids) == len(set(ids))
     for sig in signatures:
@@ -67,6 +67,30 @@ def test_load_panic_signatures_schema_and_count() -> None:
         (
             "panic-full-2026-12-10-100009-audio-flex.ips",
             "audio_earpiece_prox_flex",
+        ),
+        (
+            "panic-full-2026-12-18-110001-camera-isp.ips",
+            "camera_isp_panic",
+        ),
+        (
+            "panic-full-2026-12-18-110002-nfc-stockholm.ips",
+            "nfc_stockholm_fault",
+        ),
+        (
+            "panic-full-2026-12-18-110003-pmu.ips",
+            "pmu_power_management",
+        ),
+        (
+            "panic-full-2026-12-18-110004-pearl-faceid.ips",
+            "faceid_pearl_truedepth",
+        ),
+        (
+            "panic-full-2026-12-18-110005-sio.ips",
+            "sio_coprocessor_panic",
+        ),
+        (
+            "panic-full-2026-12-18-110006-iboot.ips",
+            "iboot_boot_panic",
         ),
     ],
 )

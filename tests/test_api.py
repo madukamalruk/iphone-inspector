@@ -1,9 +1,17 @@
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 
 from iphone_inspector.api.app import create_app
+from iphone_inspector.core.models import (
+    ConfigurationProfile,
+    DeviceIdentity,
+    DeviceSnapshot,
+    RawBatteryTelemetry,
+    RawCrashLog,
+)
 
 TEST_TOKEN = "test-launch-token-123"
 
@@ -32,7 +40,9 @@ def test_api_enforces_token_on_all_routes(tmp_path: Path) -> None:
         ),
         ("POST", "/api/import", {"filename": "note.txt", "content": "Test Score: 98"}),
         ("POST", "/api/checklist/score", {"manual_statuses": {}}),
+        ("POST", "/api/region/a-number", {"a_number": "A3293"}),
         ("POST", "/api/report/export", {"notes": "test"}),
+        ("POST", "/api/report/open", {"saved_path": "report.html", "action": "open"}),
         ("GET", "/api/credits", None),
     ]
 
@@ -50,10 +60,11 @@ def test_api_happy_paths_and_report_export(tmp_path: Path) -> None:
     app = create_app(token=TEST_TOKEN, reports_dir=tmp_path)
     client = TestClient(app)
 
-    # 1. Health & security headers
+    # 1. Health & security headers & Windows Apple USB service pre-flight
     health = client.get("/api/health", headers=_headers())
     assert health.status_code == 200
     assert health.json()["read_only"] is True
+    assert "usb_service" in health.json()
     assert health.headers.get("cache-control") == "no-store"
     assert health.headers.get("x-content-type-options") == "nosniff"
 
@@ -124,13 +135,14 @@ def test_api_happy_paths_and_report_export(tmp_path: Path) -> None:
         assert len(data_lines) == 3
         first_event = json.loads(data_lines[0].removeprefix("data:").strip())
         assert "voltage_mv" in first_event
+        assert "frozen_warning" in first_event
 
     with client.stream(
         "GET", f"{sse_url}&token={TEST_TOKEN}"
     ) as stream_query_res:
         assert stream_query_res.status_code == 200
 
-    # 5. Battery Wh check
+    # 5. Battery Wh check updates buyer_score
     wh_boost = client.post(
         "/api/battery/wh-check",
         headers=_headers(),
@@ -141,7 +153,8 @@ def test_api_happy_paths_and_report_export(tmp_path: Path) -> None:
         },
     )
     assert wh_boost.status_code == 200
-    assert wh_boost.json()["finding"]["code"] == "WH_BOOST_SUSPECTED"
+    assert wh_boost.json()["wh_check"]["finding"]["code"] == "WH_BOOST_SUSPECTED"
+    assert wh_boost.json()["buyer_score"]["verdict"] == "NEGOTIATE"
 
     wh_bad = client.post(
         "/api/battery/wh-check",
@@ -182,7 +195,7 @@ def test_api_happy_paths_and_report_export(tmp_path: Path) -> None:
     assert score_res.status_code == 200
     assert score_res.json()["verdict"] == "WALK_AWAY"
 
-    # 8. Report export
+    # 8. Report export & confined report open security
     export_res = client.post(
         "/api/report/export",
         headers=_headers(),
@@ -196,9 +209,127 @@ def test_api_happy_paths_and_report_export(tmp_path: Path) -> None:
     assert saved.resolve().is_relative_to(tmp_path.resolve())
     assert "<!DOCTYPE html>" in export_body["html"]
 
+    traversal_res = client.post(
+        "/api/report/open",
+        headers=_headers(),
+        json={"saved_path": str(tmp_path.parent / "evil.html"), "action": "open"},
+    )
+    assert traversal_res.status_code == 403
+
+    bad_ext_file = tmp_path / "not_html.txt"
+    bad_ext_file.write_text("x", encoding="utf-8")
+    non_html_res = client.post(
+        "/api/report/open",
+        headers=_headers(),
+        json={"saved_path": str(bad_ext_file), "action": "open"},
+    )
+    assert non_html_res.status_code == 403
+
+    missing_html_res = client.post(
+        "/api/report/open",
+        headers=_headers(),
+        json={"saved_path": str(tmp_path / "missing.html"), "action": "open"},
+    )
+    assert missing_html_res.status_code == 404
+
+    # 8b. Manual A-number confirmation (including validation) & checklist reset
+    bad_a_res = client.post(
+        "/api/region/a-number",
+        headers=_headers(),
+        json={"a_number": "3293"},
+    )
+    assert bad_a_res.status_code == 400
+
+    confirm_res = client.post(
+        "/api/region/a-number",
+        headers=_headers(),
+        json={"a_number": "A3292"},
+    )
+    assert confirm_res.status_code == 200
+    assert confirm_res.json()["region"]["a_number"] == "A3292"
+
+    switch_res = client.post(
+        "/api/scan",
+        headers=_headers(),
+        json={"mode": "demo", "scenario_id": "boosted_battery_panic", "settings_health_pct": 99.0},
+    )
+    assert switch_res.status_code == 200
+    assert switch_res.json()["buyer_score"]["pending_count"] == 9
+
     # 9. Credits
     credits_res = client.get("/api/credits", headers=_headers())
     assert credits_res.status_code == 200
     names = {item["name"] for item in credits_res.json()["libraries"]}
     assert "pymobiledevice3" in names
     assert "clean_room_notice" in credits_res.json()
+
+
+def test_api_sse_emits_frozen_telemetry_warning_over_persistent_usb_stream(
+    tmp_path: Path,
+) -> None:
+    class _StaticUsbProvider:
+        provider_name = "StaticUsb"
+        source_mode = "usb"
+
+        async def list_devices(self) -> list[str]:
+            return ["USB-STATIC"]
+
+        async def get_identity(self, udid: str | None = None) -> DeviceIdentity:
+            return DeviceIdentity(udid="USB-STATIC")
+
+        async def get_battery_telemetry(
+            self, udid: str | None = None
+        ) -> RawBatteryTelemetry:
+            return RawBatteryTelemetry(
+                voltage_mv=4050,
+                instant_amperage_ma=1200,
+                temperature_c=30.0,
+                is_charging=True,
+                captured_at=datetime.now(UTC),
+            )
+
+        async def stream_battery_telemetry(
+            self,
+            udid: str | None = None,
+            *,
+            interval_s: float = 1.0,
+            max_events: int | None = None,
+        ):
+            for _ in range(max_events or 5):
+                yield await self.get_battery_telemetry(udid)
+
+        async def pull_crash_logs(self, udid: str | None = None) -> list[RawCrashLog]:
+            return []
+
+        async def get_profiles(
+            self, udid: str | None = None
+        ) -> list[ConfigurationProfile]:
+            return []
+
+        async def collect_snapshot(self, udid: str | None = None) -> DeviceSnapshot:
+            return DeviceSnapshot(
+                source_mode="usb",
+                captured_at=datetime.now(UTC),
+                identity=await self.get_identity(udid),
+            )
+
+    app = create_app(
+        token=TEST_TOKEN,
+        usb_provider=_StaticUsbProvider(),  # type: ignore[arg-type]
+        reports_dir=tmp_path,
+    )
+    client = TestClient(app)
+    with client.stream(
+        "GET",
+        "/api/telemetry/stream?mode=usb&interval_s=0.02&max_events=5",
+        headers=_headers(),
+    ) as stream_res:
+        assert stream_res.status_code == 200
+        events = [
+            json.loads(line.removeprefix("data:").strip())
+            for line in stream_res.iter_lines()
+            if line.startswith("data:")
+        ]
+    assert len(events) == 5
+    assert events[0]["frozen_warning"] is None
+    assert events[4]["frozen_warning"]["code"] == "BATTERY_TELEMETRY_FROZEN"

@@ -27,3 +27,10 @@
 - **Decision:** Use pure technical English across all UI labels, badges, and exported reports.
 - **Rationale:** Matches iOS Settings (`Parts & Service History`, `Analytics Data`, `Cycle Count`), 3uTools, and iMazing terminology 1:1 during live shop cross-checks.
 - **Alternatives Considered:** Bilingual English/Sinhala tooltips (rejected by user in Phase 2 review).
+
+## ADR-005 — Persistent USB Telemetry Stream, Service Pre-Flight & Confined Report Opening
+- **Date:** 2026-12-20
+- **Status:** Accepted
+- **Decision:** Stream 1 Hz USB battery telemetry over a single persistent `lockdown` + `DiagnosticsService` session with rolling `detect_frozen_telemetry()` evaluation; check `Apple Mobile Device Service` state via `psutil.win_service_get`; and confine `/api/report/open` strictly to `.html` files inside `reports_dir.resolve()` without shell interpolation.
+- **Rationale:** Eliminates per-second USB TLS handshakes, surfaces frozen-charging sensor traps live, gives immediate USB driver readiness feedback, and preserves WebView2 local report open/reveal safety.
+- **Alternatives Considered:** Per-tick TLS reconnection (causes USB latency and drops); `subprocess` shell commands (rejected for command-injection and traversal safety).

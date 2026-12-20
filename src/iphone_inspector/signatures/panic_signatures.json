@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "1.1",
   "attribution": "Curated clean-room database from public iFixit Wiki and open Apple kernel panic references.",
   "signatures": [
     {
@@ -90,6 +90,19 @@
       "source_ref": "iFixit Wiki — AOP Panic Analysis"
     },
     {
+      "id": "aop_exception_panic",
+      "name": "AOP Firmware Exception / Hang (AOP_EXC)",
+      "subsystem": "AOP Coprocessor Firmware",
+      "severity": "HARD_STOP",
+      "patterns": [
+        "AOP_EXC",
+        "AOP.*exception"
+      ],
+      "probable_cause": "Unexpected exception inside Always-On Processor firmware due to faulty coprocessor rail or sensor short.",
+      "buyer_action": "HARD STOP: Persistent AOP firmware exceptions indicate board-level hardware fault. Walk away.",
+      "source_ref": "iFixit Wiki — AOP_EXC Kernel Panics"
+    },
+    {
       "id": "ans2_nand_storage",
       "name": "ANS2 NVMe / NAND Storage Controller Panic",
       "subsystem": "NAND Flash / ANS2 Storage Controller",
@@ -131,18 +144,31 @@
     },
     {
       "id": "wlan_bluetooth_baseband",
-      "name": "Wi-Fi / Bluetooth / Baseband Link Panic",
-      "subsystem": "RF Sandwich / Wi-Fi / Cellular Baseband",
+      "name": "Wi-Fi / Bluetooth Link Panic",
+      "subsystem": "RF Sandwich / Wi-Fi / Bluetooth",
       "severity": "HARD_STOP",
       "patterns": [
         "AppleBCMWLAN",
         "\\bwlan\\b.*(?:panic|link down)",
-        "bluetoothd.*watchdog",
-        "Baseband.*panic"
+        "bluetoothd.*watchdog"
       ],
-      "probable_cause": "Wi-Fi/BT PCIe link failure or cellular baseband crash, frequently seen after drop damage separating the sandwich board.",
-      "buyer_action": "HARD STOP: Sandwich-board RF solder separation causes intermittent Wi-Fi/cellular failure. Walk away.",
+      "probable_cause": "Wi-Fi/BT PCIe link failure, frequently seen after drop damage separating the logic board sandwich.",
+      "buyer_action": "HARD STOP: Sandwich-board RF solder separation causes intermittent Wi-Fi/Bluetooth failure. Walk away.",
       "source_ref": "iFixit Wiki — Sandwich Board RF & WLAN Panics"
+    },
+    {
+      "id": "baseband_modem_reset",
+      "name": "Cellular Baseband / Modem Panic",
+      "subsystem": "Cellular Baseband / RF Interposer",
+      "severity": "HARD_STOP",
+      "patterns": [
+        "Baseband.*(?:panic|crash|timeout)",
+        "AppleBaseband",
+        "CommCenter.*watchdog"
+      ],
+      "probable_cause": "Cellular modem crash or interposer link loss causing No Service / Searching loops.",
+      "buyer_action": "HARD STOP: Baseband/RF board failure risks permanent loss of cellular connectivity. Walk away.",
+      "source_ref": "iFixit Wiki — Cellular Baseband Panics"
     },
     {
       "id": "audio_earpiece_prox_flex",
@@ -158,6 +184,19 @@
       "probable_cause": "Audio codec or upper microphone/earpiece flex probe failure, common after screen repairs or moisture ingress.",
       "buyer_action": "Test earpiece speaker, top mic, and proximity sensor; avoid if panic occurred recently.",
       "source_ref": "iFixit Wiki — Audio & Earpiece Flex Panics"
+    },
+    {
+      "id": "mikeybus_audio_jack",
+      "name": "MikeyBus / Accessory Audio Bus Fault",
+      "subsystem": "MikeyBus Audio Controller",
+      "severity": "AVOID",
+      "patterns": [
+        "MikeyBus",
+        "AppleMikey"
+      ],
+      "probable_cause": "MikeyBus audio accessory controller hang or short on audio/charging interface.",
+      "buyer_action": "Test wired USB-C audio, microphones, and avoid if repeated MikeyBus panics appear.",
+      "source_ref": "Apple Open Kernel Audio References (MikeyBus)"
     },
     {
       "id": "charging_port_tristar_hydra",
@@ -176,18 +215,140 @@
     },
     {
       "id": "gpu_display_dcp_panic",
-      "name": "Display Coprocessor (DCP) / GPU Panic",
-      "subsystem": "Display Coprocessor / OLED Panel / GPU",
+      "name": "Display Coprocessor (DCP) Panic",
+      "subsystem": "Display Coprocessor / OLED Panel",
       "severity": "HARD_STOP",
       "patterns": [
         "DCP\\s+PANIC",
-        "AGX.*panic",
         "IOMFB.*panic",
         "DisplayCoprocessor"
       ],
-      "probable_cause": "Display coprocessor or GPU fault, often tied to aftermarket OLED panels, cracked flex cables, or SoC graphics issues.",
-      "buyer_action": "HARD STOP: Screen/GPU instability is costly or unrepairable. Walk away.",
+      "probable_cause": "Display coprocessor fault tied to aftermarket OLED panels, cracked flex cables, or display controller issues.",
+      "buyer_action": "HARD STOP: Display subsystem instability is costly or unrepairable. Walk away.",
       "source_ref": "Apple Open Kernel Display References (DCP / IOMFB)"
+    },
+    {
+      "id": "gpu_agx_firmware_hang",
+      "name": "AGX GPU Firmware / Metal Hang Panic",
+      "subsystem": "Apple GPU (AGX)",
+      "severity": "HARD_STOP",
+      "patterns": [
+        "AGX.*(?:panic|hang|timeout)",
+        "AGXAccelerator"
+      ],
+      "probable_cause": "SoC GPU accelerator hang or memory fault under graphics load.",
+      "buyer_action": "HARD STOP: SoC GPU/logic board hardware instability. Walk away.",
+      "source_ref": "Apple Open Kernel Graphics References (AGX)"
+    },
+    {
+      "id": "display_pmu_backlight",
+      "name": "Display PMU / Backlight Boost Fault",
+      "subsystem": "Display Power Management / OLED Driver",
+      "severity": "AVOID",
+      "patterns": [
+        "display_pmu",
+        "AppleDisplayPMU",
+        "backlight.*(?:fault|timeout|panic)"
+      ],
+      "probable_cause": "Display PMU rail fault caused by liquid corrosion or damaged OLED flex connector.",
+      "buyer_action": "Inspect brightness/ProMotion uniformity carefully and avoid units with repeated display_pmu panics.",
+      "source_ref": "iFixit Wiki — Display PMU & Backlight Faults"
+    },
+    {
+      "id": "camera_isp_panic",
+      "name": "Camera ISP / Rear Camera Module Panic",
+      "subsystem": "Image Signal Processor / Camera Module",
+      "severity": "AVOID",
+      "patterns": [
+        "CameraISP",
+        "AppleH\\d+CamIn",
+        "ISP\\s+PANIC"
+      ],
+      "probable_cause": "Image Signal Processor timeout or shorted rear/front camera flex module.",
+      "buyer_action": "Test all camera lenses (0.5x/1x/3x/5x), LiDAR, and 4K video for freezes; avoid if recurring.",
+      "source_ref": "iFixit Wiki — Camera ISP Kernel Panics"
+    },
+    {
+      "id": "faceid_pearl_truedepth",
+      "name": "TrueDepth / Pearl Face ID Module Panic",
+      "subsystem": "TrueDepth / Flood Illuminator / Dot Projector",
+      "severity": "AVOID",
+      "patterns": [
+        "ApplePearl",
+        "Pearl.*(?:panic|timeout|fault)",
+        "Romeo.*(?:fault|panic)"
+      ],
+      "probable_cause": "TrueDepth / Pearl Face ID sensor bus error, often due to moisture ingress or earpiece flex damage.",
+      "buyer_action": "Verify live Face ID enrollment; avoid if Pearl/TrueDepth panics occurred recently.",
+      "source_ref": "iFixit Wiki — Face ID / Pearl Panics"
+    },
+    {
+      "id": "nfc_stockholm_fault",
+      "name": "NFC / Stockholm Secure Element Fault",
+      "subsystem": "NFC Controller (Stockholm) / Apple Pay",
+      "severity": "AVOID",
+      "patterns": [
+        "Stockholm",
+        "AppleNFC",
+        "NFDriver.*(?:panic|timeout)"
+      ],
+      "probable_cause": "NFC controller (Stockholm) communication fault, often seen after rear housing or board damage.",
+      "buyer_action": "Verify Apple Pay / NFC tap behavior; avoid if Stockholm panics recur.",
+      "source_ref": "Apple Platform References / iFixit Wiki (Stockholm NFC)"
+    },
+    {
+      "id": "pmu_power_management",
+      "name": "PMU / Main Power Management IC Fault",
+      "subsystem": "PMU / PMIC Logic Board Rail",
+      "severity": "HARD_STOP",
+      "patterns": [
+        "AppleDialogPMU",
+        "PMU\\s+PANIC",
+        "AppleSPU.*PMU"
+      ],
+      "probable_cause": "Primary Power Management IC fault indicating board-level power rail instability or water damage.",
+      "buyer_action": "HARD STOP: PMU hardware instability causes random shutdowns. Walk away.",
+      "source_ref": "iFixit Wiki — PMU Hardware Panics"
+    },
+    {
+      "id": "sio_coprocessor_panic",
+      "name": "SIO (Smart I/O) Coprocessor Panic",
+      "subsystem": "SoC Smart I/O Coprocessor",
+      "severity": "HARD_STOP",
+      "patterns": [
+        "\\bSIO\\s+PANIC\\b",
+        "AppleSIO"
+      ],
+      "probable_cause": "Smart I/O DMA/peripheral controller panic on the logic board.",
+      "buyer_action": "HARD STOP: Indicates SoC or peripheral controller failure. Walk away.",
+      "source_ref": "Apple Open Kernel I/O References (SIO)"
+    },
+    {
+      "id": "watchdogd_userspace_hang",
+      "name": "Userspace Watchdog Daemon Timeout (watchdogd)",
+      "subsystem": "iOS System Daemons / Kernel Hang",
+      "severity": "AVOID",
+      "patterns": [
+        "watchdogd",
+        "userspace watchdog timeout"
+      ],
+      "probable_cause": "System daemon failed to check in within watchdog window due to hardware bus hang or severe OS fault.",
+      "buyer_action": "Investigate which daemon hung in the raw panicString; avoid if repeated.",
+      "source_ref": "iFixit Wiki — Userspace Watchdog Timeouts"
+    },
+    {
+      "id": "iboot_boot_panic",
+      "name": "iBoot / Early Bootloader Panic",
+      "subsystem": "Bootloader / SoC / NAND Init",
+      "severity": "HARD_STOP",
+      "patterns": [
+        "iBoot.*panic",
+        "SEP\\s+boot\\s+failure",
+        "kernel\\s+boot\\s+panic"
+      ],
+      "probable_cause": "Boot-stage failure before iOS userspace initialization, often tied to NAND, PMIC, or SoC damage.",
+      "buyer_action": "HARD STOP: Severe low-level hardware boot failure. Walk away.",
+      "source_ref": "Apple Platform Security / Open iBoot References"
     }
   ]
 }

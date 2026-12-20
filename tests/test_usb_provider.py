@@ -6,11 +6,16 @@ from typing import Any
 import pytest
 
 from iphone_inspector.analyzers.panic import CRASH_LOG_PULL_MATCH_PATTERN
+from iphone_inspector.analyzers.region import evaluate_region_and_identity
+from iphone_inspector.core.models import Severity
 from iphone_inspector.core.provider import (
     ReadOnlyDeviceProvider,
     assert_read_only_provider,
 )
-from iphone_inspector.core.usb_provider import UsbDeviceProvider
+from iphone_inspector.core.usb_provider import (
+    UsbDeviceProvider,
+    check_windows_apple_usb_service,
+)
 
 
 @dataclass
@@ -295,3 +300,122 @@ async def test_usb_partial_degradation_and_no_device_error() -> None:
     assert snapshot.crash_logs == []
     assert snapshot.profiles == []
     assert len(snapshot.warnings) == 3
+
+
+async def test_unlocked_usb_device_produces_zero_carrier_lock_false_alarm() -> None:
+    async def one_device() -> list[_FakeMuxDevice]:
+        return [_FakeMuxDevice(serial="00008140-UNLOCKED01", is_usb=True)]
+
+    async def fake_lockdown(**kwargs: Any) -> _FakeLockdownClient:
+        return _FakeLockdownClient(
+            values={
+                "UniqueDeviceID": "00008140-UNLOCKED01",
+                "DeviceName": "Mock Unlocked 16 Pro",
+                "ProductType": "iPhone17,1",
+                "ModelNumber": "MYNL3X/A",
+                "RegulatoryModelNumber": "A3293",
+                "RegionInfo": "X/A",
+                "SerialNumber": "MOCKUNLOCKED1",
+                "InternationalMobileEquipmentIdentity": "350000000000019",
+                "ActivationState": "Activated",
+                "CarrierBundleInfoArray": [{"CFBundleIdentifier": "com.carrier.sl"}],
+                "SIMStatus": "kCTSIMSupportSIMStatusReady",
+                "IsSupervised": False,
+                "DeviceColor": "4",
+            }
+        )
+
+    provider = UsbDeviceProvider(
+        list_devices_fn=one_device,
+        lockdown_factory=fake_lockdown,
+        diagnostics_factory=lambda *, lockdown: _FakeDiagnosticsService(
+            battery_payload={"DesignCapacity": 3582, "NominalChargeCapacity": 3400}
+        ),
+        crash_manager_factory=lambda *, lockdown: _FakeCrashReportsManager(),
+        mobile_config_factory=lambda *, lockdown: _FakeMobileConfigService(),
+    )
+
+    snapshot = await provider.collect_snapshot()
+    assert snapshot.identity.carrier_lock_hint == ""
+    region = evaluate_region_and_identity(snapshot.identity)
+    assert region.overall_severity == Severity.PASS
+    assert region.device_color_name == "Desert Titanium"
+    assert not any(f.code == "CARRIER_LOCK_RISK" for f in region.findings)
+
+
+async def test_usb_stream_battery_reuses_single_lockdown_and_diag_session() -> None:
+    lockdown_opens = 0
+    diag_opens = 0
+
+    async def one_device() -> list[_FakeMuxDevice]:
+        return [_FakeMuxDevice(serial="00008140-STREAM01", is_usb=True)]
+
+    async def fake_lockdown(**kwargs: Any) -> _FakeLockdownClient:
+        nonlocal lockdown_opens
+        lockdown_opens += 1
+        return _FakeLockdownClient(values={"UniqueDeviceID": "00008140-STREAM01"})
+
+    def fake_diag(*, lockdown: Any) -> _FakeDiagnosticsService:
+        nonlocal diag_opens
+        diag_opens += 1
+        return _FakeDiagnosticsService(
+            battery_payload={
+                "DesignCapacity": 3582,
+                "Voltage": 4120,
+                "InstantAmperage": 1100,
+                "Temperature": 2950,
+                "CurrentCapacity": 65,
+                "IsCharging": True,
+            }
+        )
+
+    provider = UsbDeviceProvider(
+        list_devices_fn=one_device,
+        lockdown_factory=fake_lockdown,
+        diagnostics_factory=fake_diag,
+    )
+
+    ticks = []
+    async for sample in provider.stream_battery_telemetry(interval_s=0.01, max_events=3):
+        ticks.append(sample)
+
+    assert len(ticks) == 3
+    assert lockdown_opens == 1
+    assert diag_opens == 1
+
+
+async def test_usb_profile_manifest_merge_and_service_preflight() -> None:
+    async def one_device() -> list[_FakeMuxDevice]:
+        return [_FakeMuxDevice(serial="00008140-PROF01", is_usb=True)]
+
+    async def fake_lockdown(**kwargs: Any) -> _FakeLockdownClient:
+        return _FakeLockdownClient(values={"UniqueDeviceID": "00008140-PROF01"})
+
+    def fake_mc(*, lockdown: Any) -> _FakeMobileConfigService:
+        return _FakeMobileConfigService(
+            profile_list={
+                "ProfileMetadata": {
+                    "com.test.manifest": {
+                        "PayloadDisplayName": "Manifest Profile",
+                    }
+                },
+                "ProfileManifest": {
+                    "com.test.manifest": {
+                        "PayloadContent": [{"PayloadType": "com.apple.mdm"}],
+                    }
+                },
+            }
+        )
+
+    provider = UsbDeviceProvider(
+        list_devices_fn=one_device,
+        lockdown_factory=fake_lockdown,
+        mobile_config_factory=fake_mc,
+    )
+    profiles = await provider.get_profiles()
+    assert len(profiles) == 1
+    assert profiles[0].is_mdm is True
+
+    svc_info = check_windows_apple_usb_service()
+    assert "available" in svc_info
+    assert "status" in svc_info

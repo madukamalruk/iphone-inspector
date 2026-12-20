@@ -35,6 +35,12 @@ hiddenimports = [
     "webview.platforms.winforms",
     "webview.platforms.edgechromium",
     "iphone_inspector.core.usb_provider",
+    "pymobiledevice3.usbmux",
+    "pymobiledevice3.lockdown",
+    "pymobiledevice3.services.diagnostics",
+    "pymobiledevice3.services.crash_reports",
+    "pymobiledevice3.services.mobile_config",
+    "psutil",
 ]
 
 excludes = [

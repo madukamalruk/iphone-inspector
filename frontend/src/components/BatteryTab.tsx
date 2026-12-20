@@ -4,6 +4,7 @@ import { runWhCheck } from "../api";
 import type {
   BatteryAssessment,
   BatteryPreset,
+  BuyerScoreResult,
   RawBatteryTelemetry,
   WhCheckResult,
 } from "../types";
@@ -19,8 +20,10 @@ interface Props {
   rawBattery: RawBatteryTelemetry | null;
   presets: Record<string, BatteryPreset>;
   whCheck: WhCheckResult | null;
-  onWhCheckResult: (res: WhCheckResult) => void;
+  onWhCheckResult: (res: WhCheckResult, updatedScore: BuyerScoreResult | null) => void;
 }
+
+const DEVICE_CUSTOM_PRESET = "__device__";
 
 export function BatteryTab({
   mode,
@@ -33,11 +36,24 @@ export function BatteryTab({
   whCheck,
   onWhCheckResult,
 }: Props) {
-  const [selectedPreset, setSelectedPreset] = useState(
-    presets[productType] ? productType : "iPhone17,1",
-  );
+  const deviceDesignMah = battery?.design_capacity_mah ?? rawBattery?.design_capacity_mah ?? null;
+  const resolveInitialPreset = (): string => {
+    if (presets[productType]) {
+      return productType;
+    }
+    if (deviceDesignMah && deviceDesignMah > 0) {
+      return DEVICE_CUSTOM_PRESET;
+    }
+    return Object.keys(presets)[0] ?? "iPhone17,1";
+  };
+
+  const [selectedPreset, setSelectedPreset] = useState(resolveInitialPreset);
   const [claimedHealth, setClaimedHealth] = useState(
-    String(battery?.settings_health_pct ?? 94),
+    String(
+      battery?.settings_health_pct ??
+        battery?.effective_real_health_pct ??
+        94,
+    ),
   );
   const [startSoc, setStartSoc] = useState("20");
   const [endSoc, setEndSoc] = useState("80");
@@ -48,11 +64,21 @@ export function BatteryTab({
   useEffect(() => {
     if (presets[productType]) {
       setSelectedPreset(productType);
+    } else if (deviceDesignMah && deviceDesignMah > 0) {
+      setSelectedPreset(DEVICE_CUSTOM_PRESET);
     }
     if (battery?.settings_health_pct != null) {
       setClaimedHealth(String(battery.settings_health_pct));
+    } else if (battery?.effective_real_health_pct != null) {
+      setClaimedHealth(String(battery.effective_real_health_pct));
     }
-  }, [productType, battery?.settings_health_pct, presets]);
+  }, [
+    productType,
+    deviceDesignMah,
+    battery?.settings_health_pct,
+    battery?.effective_real_health_pct,
+    presets,
+  ]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -60,14 +86,16 @@ export function BatteryTab({
     setWhError(null);
     try {
       const measuredVal = measuredWh.trim() ? Number(measuredWh) : null;
+      const useCustomDevice = selectedPreset === DEVICE_CUSTOM_PRESET;
       const result = await runWhCheck({
         claimed_health_pct: Number(claimedHealth),
         measured_wh: measuredVal,
-        product_type: selectedPreset,
+        product_type: useCustomDevice ? productType : selectedPreset,
+        design_capacity_mah: useCustomDevice ? deviceDesignMah : null,
         start_soc_pct: Number(startSoc),
         end_soc_pct: Number(endSoc),
       });
-      onWhCheckResult(result);
+      onWhCheckResult(result.wh_check, result.buyer_score);
     } catch (err: unknown) {
       setWhError(err instanceof Error ? err.message : "Wh check failed");
     } finally {
@@ -186,6 +214,11 @@ export function BatteryTab({
                 value={selectedPreset}
                 onChange={(e) => setSelectedPreset(e.target.value)}
               >
+                {deviceDesignMah && deviceDesignMah > 0 && (
+                  <option value={DEVICE_CUSTOM_PRESET}>
+                    Connected Device ({deviceDesignMah} mAh)
+                  </option>
+                )}
                 {Object.values(presets).map((preset) => (
                   <option key={preset.product_type} value={preset.product_type}>
                     {preset.marketing_name} ({preset.design_capacity_mah} mAh)

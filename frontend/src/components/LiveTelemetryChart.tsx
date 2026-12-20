@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Activity, Pause, Play } from "lucide-react";
+import { Activity, AlertTriangle, Pause, Play, RotateCw } from "lucide-react";
 import { openTelemetryStream } from "../api";
 import type { TelemetrySample } from "../types";
 
@@ -13,6 +13,7 @@ const MAX_POINTS = 30;
 
 export function LiveTelemetryChart({ mode, scenarioId, udid }: Props) {
   const [streaming, setStreaming] = useState(true);
+  const [retrySeq, setRetrySeq] = useState(0);
   const [samples, setSamples] = useState<TelemetrySample[]>([]);
   const [streamError, setStreamError] = useState<string | null>(null);
 
@@ -28,10 +29,13 @@ export function LiveTelemetryChart({ mode, scenarioId, udid }: Props) {
       scenarioId: mode === "demo" ? scenarioId : null,
       udid: mode === "usb" ? udid : null,
     });
+    let closedIntentionally = false;
+    let errorCount = 0;
 
     source.onmessage = (event) => {
       try {
         const parsed = JSON.parse(event.data) as TelemetrySample;
+        errorCount = 0;
         setSamples((prev) => [...prev.slice(-(MAX_POINTS - 1)), parsed]);
         setStreamError(null);
       } catch {
@@ -39,16 +43,40 @@ export function LiveTelemetryChart({ mode, scenarioId, udid }: Props) {
       }
     };
 
-    source.addEventListener("error", () => {
-      setStreamError("Telemetry stream disconnected or unavailable.");
+    source.addEventListener("error", (event) => {
+      if (closedIntentionally) {
+        return;
+      }
+      const messageEvent = event as MessageEvent<string>;
+      if (typeof messageEvent.data === "string" && messageEvent.data.trim()) {
+        try {
+          const payload = JSON.parse(messageEvent.data) as { detail?: string };
+          setStreamError(payload.detail ?? "Telemetry stream reported an error.");
+        } catch {
+          setStreamError("Telemetry stream reported an error.");
+        }
+        closedIntentionally = true;
+        source.close();
+        setStreaming(false);
+        return;
+      }
+      errorCount += 1;
+      if (errorCount >= 2) {
+        setStreamError("Telemetry stream disconnected or unavailable.");
+        closedIntentionally = true;
+        source.close();
+        setStreaming(false);
+      }
     });
 
     return () => {
+      closedIntentionally = true;
       source.close();
     };
-  }, [mode, scenarioId, udid, streaming]);
+  }, [mode, scenarioId, udid, streaming, retrySeq]);
 
   const latest = samples[samples.length - 1];
+  const frozenWarning = latest?.frozen_warning ?? null;
   const width = 560;
   const height = 132;
   const padX = 12;
@@ -87,17 +115,47 @@ export function LiveTelemetryChart({ mode, scenarioId, udid }: Props) {
         <h3 className="panel-title">
           <Activity size={16} /> Live 1 Hz Charging Telemetry
         </h3>
-        <button
-          type="button"
-          className="btn btn-sm"
-          onClick={() => setStreaming((prev) => !prev)}
-        >
-          {streaming ? <Pause size={14} /> : <Play size={14} />}
-          {streaming ? "Pause Stream" : "Resume Stream"}
-        </button>
+        <div className="toolbar-controls">
+          {streamError && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                setStreamError(null);
+                setRetrySeq((seq) => seq + 1);
+                setStreaming(true);
+              }}
+            >
+              <RotateCw size={14} /> Retry Stream
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setStreaming((prev) => !prev)}
+          >
+            {streaming ? <Pause size={14} /> : <Play size={14} />}
+            {streaming ? "Pause Stream" : "Resume Stream"}
+          </button>
+        </div>
       </div>
 
-      {streamError && <div className="banner banner-info">{streamError}</div>}
+      {streamError && (
+        <div className="banner banner-info" style={{ marginBottom: 10 }}>
+          {streamError}
+        </div>
+      )}
+
+      {frozenWarning && (
+        <div className="banner banner-hard-stop" role="alert" style={{ marginBottom: 10 }}>
+          <div>
+            <strong style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <AlertTriangle size={15} /> [{frozenWarning.code}] {frozenWarning.title}
+            </strong>
+            <div>{frozenWarning.detail}</div>
+          </div>
+        </div>
+      )}
 
       <div className="stats-grid" style={{ marginBottom: 12 }}>
         <div className="stat-tile">

@@ -7,7 +7,7 @@ import type {
   ReportExportResponse,
   ScanResponse,
   ScenariosResponse,
-  WhCheckResult,
+  WhCheckResponse,
 } from "./types";
 
 declare global {
@@ -69,11 +69,19 @@ export function runScan(params: {
   udid?: string | null;
   settings_health_pct?: number | null;
   documented_replacement?: boolean;
+  manual_a_number?: string | null;
   stix2_json?: string | null;
 }): Promise<ScanResponse> {
   return apiFetch<ScanResponse>("/api/scan", {
     method: "POST",
     body: JSON.stringify(params),
+  });
+}
+
+export function confirmANumber(a_number: string): Promise<ScanResponse> {
+  return apiFetch<ScanResponse>("/api/region/a-number", {
+    method: "POST",
+    body: JSON.stringify({ a_number }),
   });
 }
 
@@ -84,8 +92,8 @@ export function runWhCheck(params: {
   design_capacity_mah?: number | null;
   start_soc_pct: number;
   end_soc_pct: number;
-}): Promise<WhCheckResult> {
-  return apiFetch<WhCheckResult>("/api/battery/wh-check", {
+}): Promise<WhCheckResponse> {
+  return apiFetch<WhCheckResponse>("/api/battery/wh-check", {
     method: "POST",
     body: JSON.stringify(params),
   });
@@ -115,6 +123,19 @@ export function exportReport(
     method: "POST",
     body: JSON.stringify({ notes, save_to_disk }),
   });
+}
+
+export function openSavedReport(
+  saved_path: string,
+  action: "open" | "reveal" = "open",
+): Promise<{ status: string; action: string; path: string }> {
+  return apiFetch<{ status: string; action: string; path: string }>(
+    "/api/report/open",
+    {
+      method: "POST",
+      body: JSON.stringify({ saved_path, action }),
+    },
+  );
 }
 
 export function fetchCredits(): Promise<CreditsResponse> {

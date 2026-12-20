@@ -9,8 +9,10 @@ import {
   ShieldAlert,
   ShieldCheck,
   Smartphone,
+  Usb,
 } from "lucide-react";
 import {
+  confirmANumber,
   exportReport,
   fetchHealth,
   fetchScenarios,
@@ -31,6 +33,7 @@ import type {
   ImportedVerificationReport,
   MockScenarioInfo,
   ScanResponse,
+  UsbServiceStatus,
   WhCheckResult,
 } from "./types";
 
@@ -40,12 +43,18 @@ export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>("overview");
   const [mode, setMode] = useState<"usb" | "demo">("demo");
   const [usbAvailable, setUsbAvailable] = useState(false);
+  const [usbService, setUsbService] = useState<UsbServiceStatus | null>(null);
   const [scenarios, setScenarios] = useState<MockScenarioInfo[]>([]);
   const [presets, setPresets] = useState<Record<string, BatteryPreset>>({});
   const [scenarioId, setScenarioId] = useState("clean_au_a3293");
   const [settingsHealthInput, setSettingsHealthInput] = useState("94");
   const [documentedReplacement, setDocumentedReplacement] = useState(false);
   const [scan, setScan] = useState<ScanResponse | null>(null);
+  const [correlationFindings, setCorrelationFindings] = useState<Finding[]>([]);
+  const [lastExportedReport, setLastExportedReport] = useState<{
+    filename: string;
+    saved_path: string | null;
+  } | null>(null);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -85,6 +94,8 @@ export function App() {
           stix2_json: opts.stix2Json ?? null,
         });
         setScan(result);
+        setCorrelationFindings([]);
+        setLastExportedReport(null);
       } catch (err: unknown) {
         setError(err instanceof Error ? err.message : "Scan failed");
       } finally {
@@ -102,6 +113,7 @@ export function App() {
           return;
         }
         setUsbAvailable(healthData.usb_available);
+        setUsbService(healthData.usb_service ?? null);
         setScenarios(scenarioData.scenarios);
         setPresets(scenarioData.battery_presets);
         void executeScan({
@@ -138,18 +150,44 @@ export function App() {
 
   const handleModeChange = (nextMode: "usb" | "demo") => {
     setMode(nextMode);
+    const nextHealth =
+      nextMode === "usb"
+        ? ""
+        : scenarioId === "clean_au_a3293"
+          ? "94"
+          : "99";
+    setSettingsHealthInput(nextHealth);
     void executeScan({
       targetMode: nextMode,
       targetScenario: scenarioId,
-      healthPctText: settingsHealthInput,
+      healthPctText: nextHealth,
       replacement: documentedReplacement,
     });
+  };
+
+  const handleConfirmANumber = async (aNumber: string) => {
+    setError(null);
+    try {
+      const updated = await confirmANumber(aNumber);
+      setScan(updated);
+      notify(
+        aNumber
+          ? `Confirmed A-number ${aNumber.toUpperCase()}`
+          : "Cleared manual A-number override",
+      );
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to confirm A-number");
+    }
   };
 
   const handleExportReport = async () => {
     setExporting(true);
     try {
       const exported = await exportReport(notes, true);
+      setLastExportedReport({
+        filename: exported.filename,
+        saved_path: exported.saved_path,
+      });
       const blob = new Blob([exported.html], { type: "text/html;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -159,7 +197,11 @@ export function App() {
       link.click();
       link.remove();
       URL.revokeObjectURL(url);
-      notify(`Saved report: ${exported.filename}`);
+      notify(
+        exported.saved_path
+          ? `Saved report: ${exported.saved_path}`
+          : `Saved report: ${exported.filename}`,
+      );
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Report export failed");
     } finally {
@@ -167,9 +209,17 @@ export function App() {
     }
   };
 
-  const handleWhResult = (wh: WhCheckResult) => {
-    setScan((prev) => (prev ? { ...prev, wh_check: wh } : prev));
-    notify("Wh comparison updated");
+  const handleWhResult = (wh: WhCheckResult, updatedScore: BuyerScoreResult | null) => {
+    setScan((prev) =>
+      prev
+        ? {
+            ...prev,
+            wh_check: wh,
+            buyer_score: updatedScore ?? prev.buyer_score,
+          }
+        : prev,
+    );
+    notify("Wh comparison and buyer verdict updated");
   };
 
   const handleScoreUpdate = (score: BuyerScoreResult) => {
@@ -178,9 +228,10 @@ export function App() {
 
   const handleImportAdded = (
     report: ImportedVerificationReport,
-    _correlationFindings: Finding[],
+    newCorrelation: Finding[],
     updatedScore: BuyerScoreResult | null,
   ) => {
+    setCorrelationFindings((prev) => [...prev, ...newCorrelation]);
     setScan((prev) => {
       if (!prev) {
         return prev;
@@ -236,6 +287,18 @@ export function App() {
           <div className="readonly-pill">
             <ShieldCheck size={14} /> Read-Only Mode Active
           </div>
+          {usbService && (
+            <div
+              className={`badge ${usbService.available ? "badge-PASS" : "badge-CAUTION"}`}
+              style={{ justifyContent: "flex-start", padding: "6px 10px", borderRadius: 7 }}
+              title={usbService.detail}
+            >
+              <Usb size={13} />
+              <span>
+                Apple USB: {usbService.available ? "Running" : usbService.status}
+              </span>
+            </div>
+          )}
           <button
             type="button"
             className="btn btn-sm"
@@ -302,14 +365,20 @@ export function App() {
               </select>
             )}
 
-            <label className="device-meta" style={{ gap: 6 }}>
+            <label
+              className="device-meta"
+              style={{ gap: 6 }}
+              title="Enter the Maximum Capacity % shown in iPhone Settings -> Battery -> Battery Health & Charging"
+            >
               <span>Settings %</span>
               <input
                 type="number"
                 min="1"
                 max="100"
+                placeholder={mode === "usb" ? "Enter %" : "94"}
+                aria-label="Settings Battery Health Percent"
                 className="text-input tabular"
-                style={{ width: 68 }}
+                style={{ width: 76 }}
                 value={settingsHealthInput}
                 onChange={(e) => setSettingsHealthInput(e.target.value)}
               />
@@ -343,6 +412,19 @@ export function App() {
         </header>
 
         <main className="content-area">
+          {mode === "usb" && !settingsHealthInput.trim() && (
+            <div className="banner banner-info">
+              <div>
+                <strong>Settings Battery Health % not entered:</strong> Open{" "}
+                <span className="mono">
+                  Settings -&gt; Battery -&gt; Battery Health &amp; Charging
+                </span>{" "}
+                on the iPhone and enter the displayed percentage above, then click{" "}
+                <strong>Scan</strong> to compare against raw AppleSmartBattery capacity.
+              </div>
+            </div>
+          )}
+
           {error && (
             <div className="banner banner-error" role="alert">
               <div>
@@ -364,6 +446,7 @@ export function App() {
             <IdentityTab
               identity={scan.snapshot.identity}
               region={scan.region}
+              onConfirmANumber={handleConfirmANumber}
               onNotify={notify}
             />
           )}
@@ -404,12 +487,15 @@ export function App() {
             <ChecklistImportTab
               buyerScore={scan.buyer_score}
               imports={scan.imports}
+              correlationFindings={correlationFindings}
               notes={notes}
               onNotesChange={setNotes}
               onScoreUpdate={handleScoreUpdate}
               onImportAdded={handleImportAdded}
               onExportReport={() => void handleExportReport()}
               exporting={exporting}
+              lastExportedReport={lastExportedReport}
+              onNotify={notify}
             />
           )}
         </main>

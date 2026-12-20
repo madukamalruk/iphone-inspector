@@ -24,6 +24,7 @@ export interface DeviceIdentity {
   imei2: string;
   total_disk_capacity_bytes: number | null;
   device_color: string;
+  enclosure_color?: string;
   product_version: string;
   build_version: string;
   activation_state: string;
@@ -83,6 +84,9 @@ export interface RegionAssessment {
   region_code: string;
   region_name: string;
   is_supervised: boolean;
+  model_prefix_code: string;
+  model_prefix_label: string;
+  device_color_name: string;
   findings: Finding[];
   check_coverage_url: string;
   trcsl_sms_number: string;
@@ -265,6 +269,15 @@ export interface TelemetrySample {
   temperature_c: number | null;
   state_of_charge_pct: number | null;
   is_charging: boolean | null;
+  frozen_warning?: Finding | null;
+}
+
+export interface UsbServiceStatus {
+  platform: string;
+  service_name: string;
+  available: boolean;
+  status: string;
+  detail: string;
 }
 
 export interface HealthResponse {
@@ -272,6 +285,12 @@ export interface HealthResponse {
   version: string;
   read_only: boolean;
   usb_available: boolean;
+  usb_service?: UsbServiceStatus;
+}
+
+export interface WhCheckResponse {
+  wh_check: WhCheckResult;
+  buyer_score: BuyerScoreResult | null;
 }
 
 export interface ScenariosResponse {

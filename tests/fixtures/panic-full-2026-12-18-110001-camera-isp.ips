@@ -1,0 +1,6 @@
+{"bug_type":"210","timestamp":"2026-12-18 11:00:01.00 +0530","os_version":"iPhone OS 18.2.1 (22C161)","incident_id":"MOCK-INCIDENT-ISP-11","name":"panic-full"}
+{
+  "product": "iPhone17,1",
+  "build": "iPhone OS 18.2.1 (22C161)",
+  "panicString": "panic(cpu 0 caller 0xfffffff023112233): AppleH16CamIn: CameraISP timeout waiting for rear wide sensor frame\nBacktrace (CPU 0)"
+}

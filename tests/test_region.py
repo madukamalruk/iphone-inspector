@@ -5,6 +5,8 @@ import pytest
 
 from iphone_inspector.analyzers.region import (
     build_trcsl_sms,
+    decode_device_color,
+    decode_model_prefix,
     evaluate_region_and_identity,
     extract_region_code,
 )
@@ -221,3 +223,64 @@ def test_cross_check_helpers() -> None:
     assert build_trcsl_sms("35-000000-000001-9") == "IMEI 350000000000019"
     assert build_trcsl_sms("12345") == ""
     assert len(assessment.cross_check_prompts) >= 1
+
+
+def test_zaa_and_bare_region_and_prefix_and_color_and_manual_anumber() -> None:
+    # Bug #6: ZA/A requires A-number verification just like ZP/A
+    za_verified = evaluate_region_and_identity(
+        _make_identity(
+            regulatory_model_number="A3293",
+            region_info="ZA/A",
+            model_number="MYNL3ZA/A",
+        )
+    )
+    assert za_verified.overall_severity == Severity.PASS
+
+    za_scam = evaluate_region_and_identity(
+        _make_identity(
+            regulatory_model_number="A3294",
+            region_info="ZA/A",
+            model_number="MYNG3ZA/A",
+        )
+    )
+    assert za_scam.overall_severity == Severity.AVOID
+
+    za_unknown = evaluate_region_and_identity(
+        _make_identity(regulatory_model_number="", region_info="ZA/A", model_number="MYNL3ZA/A")
+    )
+    assert za_unknown.overall_severity == Severity.CAUTION
+
+    # Bare RegionInfo normalization
+    assert extract_region_code("LL", "MYN83LL/A") == "LL/A"
+    assert extract_region_code("ZA", "") == "ZA/A"
+
+    # Manual A-number override clears A_NUMBER_MISSING
+    overridden = evaluate_region_and_identity(
+        _make_identity(regulatory_model_number="", region_info="ZA/A", model_number="MYNL3ZA/A"),
+        manual_a_number="a3293",
+    )
+    assert overridden.a_number == "A3293"
+    assert overridden.overall_severity == Severity.PASS
+
+    # Model prefix decoder (v1.1 #1)
+    assert decode_model_prefix("MYNL3X/A")[:2] == ("M", "Brand New Retail Unit")
+    f_prefix = evaluate_region_and_identity(_make_identity(model_number="FYNL3X/A"))
+    assert f_prefix.model_prefix_code == "F"
+    assert any(f.code == "MODEL_PREFIX_REFURBISHED" for f in f_prefix.findings)
+    demo_prefix = evaluate_region_and_identity(_make_identity(model_number="3YNL3X/A"))
+    assert demo_prefix.overall_severity == Severity.CAUTION
+    assert any(f.code == "MODEL_PREFIX_DEMO_UNIT" for f in demo_prefix.findings)
+
+    # Device color + iPhone 12/13/14 mapping (v1.1 #3)
+    assert decode_device_color("iPhone17,1", "4") == "Desert Titanium"
+    assert decode_device_color("iPhone14,5", "#1d1d1f") == "Black / Space Black"
+    iphone13 = evaluate_region_and_identity(
+        _make_identity(
+            product_type="iPhone14,5",
+            marketing_name="",
+            regulatory_model_number="A2633",
+            region_info="X/A",
+            model_number="MLPG3X/A",
+        )
+    )
+    assert iphone13.product_family == "iPhone 13"

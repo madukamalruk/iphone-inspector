@@ -107,6 +107,21 @@
 
 ---
 
+### Slice 9 — Bug Fixes, Deep Audit & v1.1 Features (`~60 min`)
+- **Goal:** Resolve all 6 audited bugs + edge-case findings, deliver 5 v1.1 capabilities, and complete independent end-to-end + frozen `.exe` verification.
+- **Tasks:**
+  - [x] Fix Bug #1 (`usb_provider.py` + `region.py`): Remove false `CARRIER_LOCK_RISK` on unlocked activated USB iPhones + add integration test.
+  - [x] Fix Bug #2 (`App.tsx`): Clear stale Demo `Settings %` when switching to `USB` mode and prompt clearly.
+  - [x] Fix Bug #3 (`usb_provider.py` + `routes.py` + `LiveTelemetryChart.tsx`): Persistent single-session USB 1 Hz SSE stream, wired `detect_frozen_telemetry()`, and bounded SSE error handling.
+  - [x] Fix Bug #4 & v1.1 #3 (`region.py` + `battery.py` + `BatteryTab.tsx`): Full iPhone 12–16 presets (`iPhone14,5` = `3,227 mAh`), device `DesignCapacity` fallback, and human-readable color decoder.
+  - [x] Fix Bug #5 (`routes.py` + `App.tsx` + `ChecklistImportTab.tsx`): Reset manual checklist & import correlation on device/scenario change, and return `{ wh_check, buyer_score }` from `/api/battery/wh-check`.
+  - [x] Fix Bug #6 & Audit Hardening (`region.py` + `battery.py` + `usb_provider.py`): `ZA/A` A-number guard, bare `RegionInfo` suffix normalization, centi-Kelvin temp + bytes `ManufactureDate` decoding, and `ProfileManifest` merge.
+  - [x] Implement v1.1 #1, #2, #4, #5: Model prefix decoder (`M`/`F`/`N`/`P`/`3`), manual A-number confirmation (`/api/region/a-number` + UI), `25+` panic signatures + fixtures, and `Apple Mobile Device Service` pre-flight + `/api/report/open`.
+  - [x] Run full verification gates (`ruff`, `pyright`, `pytest`, `tsc`, `vite build`, live browser audit, frozen `.exe` `--smoke-test` + `--no-window` USB `/api/scan` probe).
+- **Verification Check:** All backend, frontend, live browser, and frozen `.exe` USB + demo checks pass with zero errors.
+
+---
+
 ## Candidate Project Skills (Earned Only)
 *Create `.agents/skills/<name>/SKILL.md` only after the pattern repeats twice:*
 - `add-panic-signature` — Adding/verifying new `.ips` panic fixtures and signature rules.

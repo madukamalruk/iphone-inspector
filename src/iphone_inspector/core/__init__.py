@@ -19,7 +19,10 @@ from iphone_inspector.core.provider import (
     ReadOnlyDeviceProvider,
     assert_read_only_provider,
 )
-from iphone_inspector.core.usb_provider import UsbDeviceProvider
+from iphone_inspector.core.usb_provider import (
+    UsbDeviceProvider,
+    check_windows_apple_usb_service,
+)
 
 __all__ = [
     "ConfigurationProfile",
@@ -37,5 +40,6 @@ __all__ = [
     "Severity",
     "UsbDeviceProvider",
     "assert_read_only_provider",
+    "check_windows_apple_usb_service",
     "worst_severity",
 ]

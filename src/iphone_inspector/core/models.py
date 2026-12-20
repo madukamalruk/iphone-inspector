@@ -63,6 +63,7 @@ class DeviceIdentity(BaseModel):
     imei2: str = ""
     total_disk_capacity_bytes: int | None = None
     device_color: str = ""
+    enclosure_color: str = ""
     product_version: str = ""
     build_version: str = ""
     activation_state: str = ""
@@ -129,6 +130,9 @@ class RegionAssessment(BaseModel):
     region_code: str
     region_name: str
     is_supervised: bool
+    model_prefix_code: str = ""
+    model_prefix_label: str = ""
+    device_color_name: str = ""
     findings: list[Finding] = Field(default_factory=list)
     check_coverage_url: str
     trcsl_sms_number: str

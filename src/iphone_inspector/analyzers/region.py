@@ -18,16 +18,147 @@ TRCSL_SMS_NUMBER = "1909"
 
 _A_NUMBER_PATTERN = re.compile(r"\b(A\d{4})\b", re.IGNORECASE)
 _MODEL_REGION_PATTERN = re.compile(r"([A-Z]{1,3}/[A-Z])$")
+_BARE_REGION_PATTERN = re.compile(r"^[A-Z]{1,3}$")
 
 _PRODUCT_FAMILY_MAP: dict[str, str] = {
+    # iPhone 16 family
     "iPhone17,1": "iPhone 16 Pro",
     "iPhone17,2": "iPhone 16 Pro Max",
     "iPhone17,3": "iPhone 16",
     "iPhone17,4": "iPhone 16 Plus",
+    "iPhone17,5": "iPhone 16e",
+    # iPhone 15 family
     "iPhone16,1": "iPhone 15 Pro",
     "iPhone16,2": "iPhone 15 Pro Max",
     "iPhone15,4": "iPhone 15",
     "iPhone15,5": "iPhone 15 Plus",
+    # iPhone 14 family
+    "iPhone15,2": "iPhone 14 Pro",
+    "iPhone15,3": "iPhone 14 Pro Max",
+    "iPhone14,7": "iPhone 14",
+    "iPhone14,8": "iPhone 14 Plus",
+    # iPhone 13 family
+    "iPhone14,2": "iPhone 13 Pro",
+    "iPhone14,3": "iPhone 13 Pro Max",
+    "iPhone14,4": "iPhone 13 mini",
+    "iPhone14,5": "iPhone 13",
+    # iPhone 12 family
+    "iPhone13,1": "iPhone 12 mini",
+    "iPhone13,2": "iPhone 12",
+    "iPhone13,3": "iPhone 12 Pro",
+    "iPhone13,4": "iPhone 12 Pro Max",
+}
+
+_MODEL_PREFIX_SPECS: dict[str, tuple[str, Severity | None, str, str]] = {
+    "M": (
+        "Brand New Retail Unit",
+        None,
+        "MODEL_PREFIX_RETAIL",
+        "Standard new retail iPhone sold by Apple or authorized resellers.",
+    ),
+    "F": (
+        "Apple Certified Refurbished Unit",
+        Severity.INFO,
+        "MODEL_PREFIX_REFURBISHED",
+        "Model number starts with 'F' (Apple Certified Refurbished unit).",
+    ),
+    "N": (
+        "Apple Replacement Unit",
+        Severity.INFO,
+        "MODEL_PREFIX_REPLACEMENT",
+        "Model number starts with 'N' (official AppleCare / service replacement unit).",
+    ),
+    "P": (
+        "Personalized / Engraved Unit",
+        Severity.INFO,
+        "MODEL_PREFIX_PERSONALIZED",
+        "Model number starts with 'P' (factory-personalized/engraved Apple retail unit).",
+    ),
+    "3": (
+        "Retail Store Demo Unit",
+        Severity.CAUTION,
+        "MODEL_PREFIX_DEMO_UNIT",
+        "Model starts with '3' (store demo display unit — verify OLED burn-in & warranty).",
+    ),
+}
+
+_RAW_COLOR_BY_PRODUCT: dict[str, dict[str, str]] = {
+    "iPhone17,1": {
+        "1": "Black Titanium",
+        "2": "White Titanium",
+        "3": "Natural Titanium",
+        "4": "Desert Titanium",
+        "#1d1d1f": "Black Titanium",
+        "#f2f1ed": "White Titanium",
+        "#c2bcb2": "Natural Titanium",
+        "#bfa48f": "Desert Titanium",
+    },
+    "iPhone17,2": {
+        "1": "Black Titanium",
+        "2": "White Titanium",
+        "3": "Natural Titanium",
+        "4": "Desert Titanium",
+        "#1d1d1f": "Black Titanium",
+        "#f2f1ed": "White Titanium",
+        "#c2bcb2": "Natural Titanium",
+        "#bfa48f": "Desert Titanium",
+    },
+    "iPhone17,3": {
+        "1": "Black",
+        "2": "White",
+        "3": "Pink",
+        "4": "Teal",
+        "5": "Ultramarine",
+    },
+    "iPhone17,4": {
+        "1": "Black",
+        "2": "White",
+        "3": "Pink",
+        "4": "Teal",
+        "5": "Ultramarine",
+    },
+    "iPhone16,1": {
+        "1": "Black Titanium",
+        "2": "White Titanium",
+        "3": "Blue Titanium",
+        "4": "Natural Titanium",
+    },
+    "iPhone16,2": {
+        "1": "Black Titanium",
+        "2": "White Titanium",
+        "3": "Blue Titanium",
+        "4": "Natural Titanium",
+    },
+}
+
+_GENERIC_COLOR_CODES: dict[str, str] = {
+    "1": "Black / Space Black",
+    "2": "White / Silver",
+    "3": "Gold / Natural",
+    "4": "Blue / Midnight / Desert",
+    "5": "Green / Ultramarine",
+    "6": "Purple / Red",
+    "#1d1d1f": "Black / Space Black",
+    "#000000": "Black",
+    "#ffffff": "White",
+    "#f5f5f7": "Silver / White",
+    "#f2f1ed": "White Titanium",
+    "#c2bcb2": "Natural Titanium",
+    "#bfa48f": "Desert Titanium",
+    "#3b3b3d": "Graphite / Space Gray",
+    "#2f3742": "Blue Titanium / Pacific Blue",
+    "black": "Black",
+    "white": "White",
+    "silver": "Silver",
+    "gold": "Gold",
+    "graphite": "Graphite",
+    "midnight": "Midnight",
+    "starlight": "Starlight",
+    "blue": "Blue",
+    "pink": "Pink",
+    "green": "Green",
+    "purple": "Purple",
+    "red": "(PRODUCT)RED",
 }
 
 
@@ -157,7 +288,6 @@ class _RegionSuffixSpec:
 
 _PREFERRED_REGION_CODES: dict[str, str] = {
     "X/A": "Australia / New Zealand",
-    "ZA/A": "Singapore",
     "B/A": "United Kingdom / Ireland",
     "ZD/A": "Europe (DE/FR/IT/ES/NL/CH)",
     "C/A": "Canada",
@@ -234,8 +364,11 @@ def build_trcsl_sms(imei: str) -> str:
 def extract_region_code(region_info: str, model_number: str) -> str:
     """Resolve the Apple region suffix (e.g. 'X/A', 'LL/A') from RegionInfo or ModelNumber."""
     cleaned_region = region_info.strip().upper()
-    if cleaned_region and "/" in cleaned_region:
-        return cleaned_region
+    if cleaned_region:
+        if "/" in cleaned_region:
+            return cleaned_region
+        if _BARE_REGION_PATTERN.fullmatch(cleaned_region):
+            return f"{cleaned_region}/A"
 
     cleaned_model = model_number.strip().upper()
     match = _MODEL_REGION_PATTERN.search(cleaned_model)
@@ -253,20 +386,97 @@ def normalize_a_number(regulatory_model_number: str, model_number: str = "") -> 
     return ""
 
 
-def _evaluate_zp_region(a_number: str) -> tuple[str, Finding]:
-    region_name = "Hong Kong / Macao"
+def decode_model_prefix(model_number: str) -> tuple[str, str, Finding | None]:
+    """Decode Apple model number prefix (M/F/N/P/3) and return optional finding."""
+    cleaned = model_number.strip().upper()
+    if not cleaned:
+        return "", "Unknown Origin", None
+    prefix = cleaned[0]
+    spec = _MODEL_PREFIX_SPECS.get(prefix)
+    if spec is None:
+        return prefix, f"Other Prefix ({prefix})", None
+    label, severity, code, detail = spec
+    finding: Finding | None = None
+    if severity is not None:
+        finding = Finding(
+            code=code,
+            module="M1",
+            severity=severity,
+            title=f"Model prefix '{prefix}': {label}",
+            detail=detail,
+            evidence={"model_number": cleaned, "prefix": prefix},
+        )
+    return prefix, label, finding
+
+
+def decode_device_color(
+    product_type: str,
+    device_color: str,
+    enclosure_color: str = "",
+) -> str:
+    """Translate raw Apple DeviceColor/DeviceEnclosureColor codes into readable names."""
+    first_code = ""
+    product_map = _RAW_COLOR_BY_PRODUCT.get(product_type, {})
+    for candidate in (device_color, enclosure_color):
+        text = candidate.strip()
+        if not text:
+            continue
+        if not first_code:
+            first_code = text
+        lowered = text.lower()
+        if lowered in product_map:
+            return product_map[lowered]
+        if lowered in _GENERIC_COLOR_CODES:
+            return _GENERIC_COLOR_CODES[lowered]
+        if not text.isdigit() and not text.startswith("#"):
+            return text
+    if first_code:
+        return f"Color Code ({first_code})"
+    return "Unknown"
+
+
+def _evaluate_hk_sg_region(region_code: str, a_number: str) -> tuple[str, Finding]:
+    is_za = region_code == "ZA/A"
+    region_name = "Singapore" if is_za else "Hong Kong / Macao"
+
     if a_number in {"A3294", "A3104"}:
         return region_name, Finding(
-            code="REGION_ZPA_NO_ESIM",
+            code="REGION_ZPA_NO_ESIM" if not is_za else "REGION_ZAA_NO_ESIM",
             module="M1",
             severity=Severity.AVOID,
-            title=f"Hong Kong/Macao ZP/A ({a_number}) lacks eSIM hardware",
+            title=f"{region_name} {region_code} ({a_number}) lacks eSIM hardware",
             detail=(
-                f"{a_number} ZP/A ships with dual physical nano-SIM only and no eSIM hardware."
+                f"{a_number} {region_code} ships with dual physical nano-SIM only "
+                "and no eSIM hardware."
             ),
-            evidence={"region_code": "ZP/A", "a_number": a_number},
+            evidence={"region_code": region_code, "a_number": a_number},
         )
+
     if a_number:
+        if is_za:
+            if a_number in {"A3292", "A3293", "A3101", "A3102"}:
+                return region_name, Finding(
+                    code="REGION_ZAA_VERIFIED_GLOBAL",
+                    module="M1",
+                    severity=Severity.PASS,
+                    title=f"Preferred Singapore {region_code} paired with {a_number}",
+                    detail=(
+                        f"{region_name} ({region_code}) with confirmed {a_number} has full "
+                        "nano-SIM + eSIM support and no FaceTime restrictions."
+                    ),
+                    evidence={"region_code": region_code, "a_number": a_number},
+                )
+            return region_name, Finding(
+                code="REGION_ZAA_VERIFY_ESIM",
+                module="M1",
+                severity=Severity.INFO,
+                title=f"ZA/A suffix paired with {a_number} — verify physical Model & SIM config",
+                detail=(
+                    "Confirm Settings -> General -> About A-number matches the USB-C port "
+                    "engraving and test eSIM availability before buying."
+                ),
+                evidence={"region_code": region_code, "a_number": a_number},
+            )
         return region_name, Finding(
             code="REGION_ZPA_VERIFY_ESIM",
             module="M1",
@@ -276,32 +486,59 @@ def _evaluate_zp_region(a_number: str) -> tuple[str, Finding]:
                 "Confirm Settings -> General -> About A-number matches the USB-C port "
                 "engraving and test eSIM availability if needed."
             ),
-            evidence={"region_code": "ZP/A", "a_number": a_number},
+            evidence={"region_code": region_code, "a_number": a_number},
         )
+
     return region_name, Finding(
-        code="REGION_ZPA_UNKNOWN_ANUMBER",
+        code="REGION_ZAA_UNKNOWN_ANUMBER" if is_za else "REGION_ZPA_UNKNOWN_ANUMBER",
         module="M1",
         severity=Severity.CAUTION,
-        title="ZP/A suffix with unverified A-number — check for HK/Macao no-eSIM hardware",
+        title=f"{region_code} suffix with unverified A-number — confirm non-HK/CN hardware",
         detail=(
-            "ZP/A units may be dual-SIM A3294/A3104 variants without eSIM. Verify the "
-            "regulatory A-number directly inside the USB-C port and Settings -> About."
+            f"Some {region_code} stock (especially HK/Macao A3294/A3104) lacks eSIM hardware. "
+            "Confirm the A-number inside the USB-C port / Settings -> About before buying."
         ),
-        evidence={"region_code": "ZP/A", "a_number": ""},
+        evidence={"region_code": region_code, "a_number": ""},
     )
 
 
-def evaluate_region_and_identity(identity: DeviceIdentity) -> RegionAssessment:
-    """Run Module 1 identity, A-number, regional suffix, and MDM supervision rules."""
+def _is_actual_carrier_lock(carrier_lock_hint: str) -> bool:
+    hint = carrier_lock_hint.strip().lower()
+    if not hint:
+        return False
+    advisory_phrases = (
+        "verify",
+        "no sim restrictions",
+        "no carrier",
+        "unlocked",
+    )
+    if any(phrase in hint for phrase in advisory_phrases):
+        return False
+    return "lock" in hint
+
+
+def evaluate_region_and_identity(
+    identity: DeviceIdentity,
+    *,
+    manual_a_number: str | None = None,
+) -> RegionAssessment:
+    """Run Module 1 identity, A-number, regional suffix, prefix, and MDM rules."""
     findings: list[Finding] = []
 
-    a_number = normalize_a_number(identity.regulatory_model_number, identity.model_number)
+    manual_clean = normalize_a_number(manual_a_number or "")
+    a_number = manual_clean or normalize_a_number(
+        identity.regulatory_model_number, identity.model_number
+    )
     region_code = extract_region_code(identity.region_info, identity.model_number)
     product_family = (
         identity.marketing_name.strip()
         or _PRODUCT_FAMILY_MAP.get(identity.product_type, "")
         or identity.product_type
         or "Unknown iPhone"
+    )
+    prefix_code, prefix_label, prefix_finding = decode_model_prefix(identity.model_number)
+    color_name = decode_device_color(
+        identity.product_type, identity.device_color, identity.enclosure_color
     )
 
     if identity.is_supervised:
@@ -331,7 +568,11 @@ def evaluate_region_and_identity(identity: DeviceIdentity) -> RegionAssessment:
                 severity=a_spec.severity,
                 title=a_spec.title,
                 detail=a_spec.detail,
-                evidence={"a_number": a_number, "sim_hardware": sim_hardware},
+                evidence={
+                    "a_number": a_number,
+                    "sim_hardware": sim_hardware,
+                    "manual_confirmed": bool(manual_clean),
+                },
             )
         )
     elif a_number:
@@ -358,17 +599,20 @@ def evaluate_region_and_identity(identity: DeviceIdentity) -> RegionAssessment:
                 code="A_NUMBER_MISSING",
                 module="M1",
                 severity=Severity.CAUTION,
-                title="Regulatory A-number not reported — verify USB-C port engraving",
+                title="Regulatory A-number not reported — confirm USB-C port / About A-number",
                 detail=(
-                    "Inspect the tiny laser-engraved A-number inside the USB-C port and compare "
-                    "with Settings -> General -> About -> Model Number."
+                    "Inspect the tiny laser-engraved A-number inside the USB-C port or tap "
+                    "Settings -> General -> About -> Model Number, then confirm it below."
                 ),
             )
         )
 
-    if region_code == "ZP/A":
-        region_name, zp_finding = _evaluate_zp_region(a_number)
-        findings.append(zp_finding)
+    if prefix_finding is not None:
+        findings.append(prefix_finding)
+
+    if region_code in {"ZP/A", "ZA/A"}:
+        region_name, hk_sg_finding = _evaluate_hk_sg_region(region_code, a_number)
+        findings.append(hk_sg_finding)
     elif region_code in _SPECIFIC_REGION_SPECS:
         spec = _SPECIFIC_REGION_SPECS[region_code]
         region_name = spec.region_name
@@ -439,8 +683,7 @@ def evaluate_region_and_identity(identity: DeviceIdentity) -> RegionAssessment:
             )
         )
 
-    lock_hint = identity.carrier_lock_hint.lower()
-    if "lock" in lock_hint and "no carrier" not in lock_hint and "unlocked" not in lock_hint:
+    if _is_actual_carrier_lock(identity.carrier_lock_hint):
         findings.append(
             Finding(
                 code="CARRIER_LOCK_RISK",
@@ -494,6 +737,9 @@ def evaluate_region_and_identity(identity: DeviceIdentity) -> RegionAssessment:
         region_code=region_code,
         region_name=region_name,
         is_supervised=identity.is_supervised,
+        model_prefix_code=prefix_code,
+        model_prefix_label=prefix_label,
+        device_color_name=color_name,
         findings=findings,
         check_coverage_url=build_check_coverage_url(),
         trcsl_sms_number=TRCSL_SMS_NUMBER,
