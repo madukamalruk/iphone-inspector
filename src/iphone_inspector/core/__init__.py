@@ -1,4 +1,4 @@
-"""Core read-only models, provider protocol, and built-in mock scenarios."""
+"""Core read-only models, provider protocol, and built-in device providers."""
 
 from iphone_inspector.core.mock_provider import MockDeviceProvider
 from iphone_inspector.core.models import (
@@ -19,6 +19,7 @@ from iphone_inspector.core.provider import (
     ReadOnlyDeviceProvider,
     assert_read_only_provider,
 )
+from iphone_inspector.core.usb_provider import UsbDeviceProvider
 
 __all__ = [
     "ConfigurationProfile",
@@ -34,6 +35,7 @@ __all__ = [
     "RegionAssessment",
     "SEVERITY_RANK",
     "Severity",
+    "UsbDeviceProvider",
     "assert_read_only_provider",
     "worst_severity",
 ]

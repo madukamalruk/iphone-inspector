@@ -89,9 +89,9 @@
 - **Goal:** Connect real async `pymobiledevice3` services behind `ReadOnlyDeviceProvider` with defensive iOS 18+ normalization.
 - **Files touched:** `src/iphone_inspector/core/usb_provider.py`, `tests/test_usb_provider.py`.
 - **Tasks:**
-  - [ ] Implement `UsbDeviceProvider` using `create_using_usbmux`, `DiagnosticsService.get_battery()`, `CrashReportsManager.pull(..., erase=False)`, and `MobileConfigService.get_profile_list()`.
-  - [ ] Write mocked async tests verifying graceful partial degradation when optional keys/services are unavailable and confirming `erase=False`.
-  - [ ] Run 1 live USB inspection dry-run when any iPhone is connected on Windows 11.
+  - [x] Implement `UsbDeviceProvider` using `create_using_usbmux`, `DiagnosticsService.get_battery()`, `CrashReportsManager.pull(..., erase=False)`, and `MobileConfigService.get_profile_list()`.
+  - [x] Write mocked async tests verifying graceful partial degradation when optional keys/services are unavailable and confirming `erase=False`.
+  - [ ] Run 1 live USB inspection dry-run when any iPhone is connected on Windows 11 *(usbmuxd probe succeeded with 0 devices connected; pending physical iPhone attachment)*.
 - **Verification Check:** `pytest tests/test_usb_provider.py -v; pyright src tests; ruff check src tests`.
 
 ---
