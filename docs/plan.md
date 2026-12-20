@@ -32,10 +32,10 @@
 - **Goal:** Compute raw battery capacity ratios, detect boost/reset anomalies, and verify USB-C Power Meter `20% -> 80%` watt-hour math.
 - **Files touched:** `src/iphone_inspector/analyzers/battery.py`, `tests/test_battery.py`.
 - **Tasks:**
-  - [ ] Implement raw `AppleSmartBattery` / `IOPMPowerSource` normalizer (`DesignCapacity`, `NominalChargeCapacity`, `AppleRawMaxCapacity`, `CycleCount`, `Voltage`, `InstantAmperage`, `Temperature`, `ManufactureDate`, `Serial`).
-  - [ ] Implement Settings % gap detector (`>= 10` percentage points) and Boost Plausibility rules (cycle/age mismatches, `ManufactureDate > FirstUseDate`).
-  - [ ] Implement `Wh` comparator (`E = DesignAh * 3.86 * 0.60 * health * (1.10..1.20)`) with `iPhone 16 Pro` (`3,582 mAh`) & `15 Pro` (`3,274 mAh`) presets.
-  - [ ] Write unit tests verifying guide reference table (`100% -> 9.1–9.9 Wh`, `80% -> 7.3–7.9 Wh`, `70% -> 6.4–7.0 Wh` within `±0.2 Wh`) and plausibility edge cases.
+  - [x] Implement raw `AppleSmartBattery` / `IOPMPowerSource` normalizer (`DesignCapacity`, `NominalChargeCapacity`, `AppleRawMaxCapacity`, `CycleCount`, `Voltage`, `InstantAmperage`, `Temperature`, `ManufactureDate`, `Serial`).
+  - [x] Implement Settings % gap detector (`>= 10` percentage points) and Boost Plausibility rules (cycle/age mismatches, `ManufactureDate > FirstUseDate`).
+  - [x] Implement `Wh` comparator (`E = DesignAh * 3.86 * 0.60 * health * (1.10..1.20)`) with `iPhone 16 Pro` (`3,582 mAh`) & `15 Pro` (`3,274 mAh`) presets.
+  - [x] Write unit tests verifying guide reference table (`100% -> 9.1–9.9 Wh`, `80% -> 7.3–7.9 Wh`, `70% -> 6.4–7.0 Wh` within `±0.2 Wh`) and plausibility edge cases.
 - **Verification Check:** `pytest tests/test_battery.py -v; pyright src tests; ruff check src tests`.
 
 ---

@@ -1,0 +1,737 @@
+"""Module 2: Deep battery forensics, boost plausibility, and USB-C Wh comparator."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+from iphone_inspector.core.models import (
+    Finding,
+    RawBatteryTelemetry,
+    Severity,
+    worst_severity,
+)
+
+DEFAULT_NOMINAL_VOLTAGE_V = 3.86
+WH_EFFICIENCY_LOW = 1.10
+WH_EFFICIENCY_MID = 1.15
+WH_EFFICIENCY_HIGH = 1.20
+
+
+@dataclass(frozen=True, slots=True)
+class BatteryPreset:
+    """Factory battery specification preset for a target iPhone model."""
+
+    product_type: str
+    marketing_name: str
+    design_capacity_mah: int
+    nominal_voltage_v: float = DEFAULT_NOMINAL_VOLTAGE_V
+
+
+BATTERY_PRESETS: dict[str, BatteryPreset] = {
+    "iPhone17,1": BatteryPreset("iPhone17,1", "iPhone 16 Pro", 3582),
+    "iPhone17,2": BatteryPreset("iPhone17,2", "iPhone 16 Pro Max", 4685),
+    "iPhone16,1": BatteryPreset("iPhone16,1", "iPhone 15 Pro", 3274),
+    "iPhone16,2": BatteryPreset("iPhone16,2", "iPhone 15 Pro Max", 4422),
+}
+
+
+class BatteryAssessment(BaseModel):
+    """Module 2 diagnostic summary of raw AppleSmartBattery telemetry."""
+
+    overall_severity: Severity
+    design_capacity_mah: int | None = None
+    nominal_charge_capacity_mah: int | None = None
+    apple_raw_max_capacity_mah: int | None = None
+    nominal_ratio_pct: float | None = None
+    raw_ratio_pct: float | None = None
+    effective_real_health_pct: float | None = None
+    settings_health_pct: float | None = None
+    settings_gap_pct: float | None = None
+    cycle_count: int | None = None
+    voltage_mv: int | None = None
+    instant_amperage_ma: int | None = None
+    power_w: float | None = None
+    temperature_c: float | None = None
+    state_of_charge_pct: int | None = None
+    manufacture_date: date | None = None
+    findings: list[Finding] = Field(default_factory=list)
+
+
+class WhCheckResult(BaseModel):
+    """USB-C Power Meter watt-hour plausibility comparison result."""
+
+    product_type: str | None = None
+    design_capacity_mah: int
+    nominal_voltage_v: float
+    start_soc_pct: float
+    end_soc_pct: float
+    claimed_health_pct: float
+    expected_min_wh: float
+    expected_mid_wh: float
+    expected_max_wh: float
+    measured_wh: float | None = None
+    estimated_health_min_pct: float | None = None
+    estimated_health_mid_pct: float | None = None
+    estimated_health_max_pct: float | None = None
+    health_delta_pct: float | None = None
+    finding: Finding | None = None
+
+
+def _collect_candidate_dicts(raw: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    candidates: list[Mapping[str, Any]] = [raw]
+    for nested_key in ("BatteryData", "GasGauge", "IOPMPowerSource", "AppleSmartBattery"):
+        nested = raw.get(nested_key)
+        if isinstance(nested, Mapping):
+            candidates.append(nested)
+    return candidates
+
+
+def _lookup_value(candidates: Sequence[Mapping[str, Any]], *keys: str) -> Any:
+    for mapping in candidates:
+        for key in keys:
+            if key in mapping and mapping[key] is not None:
+                return mapping[key]
+    return None
+
+
+def _to_int(value: Any) -> int | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(round(value))
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            return int(float(text))
+        except ValueError:
+            return None
+    return None
+
+
+def _to_bool(value: Any) -> bool | None:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return bool(value)
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered in {"true", "yes", "1"}:
+            return True
+        if lowered in {"false", "no", "0"}:
+            return False
+    return None
+
+
+def _decode_signed_amperage(value: Any) -> int | None:
+    raw_int = _to_int(value)
+    if raw_int is None:
+        return None
+    if raw_int >= 2**63:
+        raw_int -= 2**64
+    elif raw_int > 2**31 - 1 and raw_int < 2**32:
+        raw_int -= 2**32
+    return raw_int
+
+
+def _decode_voltage_mv(value: Any) -> int | None:
+    raw_int = _to_int(value)
+    if raw_int is None:
+        return None
+    if 0 < raw_int < 20:
+        return raw_int * 1000
+    return raw_int
+
+
+def _decode_temperature_c(value: Any) -> float | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        numeric = float(value)
+    elif isinstance(value, str):
+        try:
+            numeric = float(value.strip())
+        except ValueError:
+            return None
+    else:
+        return None
+
+    if abs(numeric) > 1000:
+        return round(numeric / 100.0, 2)
+    if abs(numeric) > 100:
+        return round(numeric / 10.0, 2)
+    return round(numeric, 2)
+
+
+def _decode_manufacture_date(value: Any) -> date | None:
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        text_val = str(value)
+        if len(text_val) == 8 and text_val.startswith(("19", "20")):
+            try:
+                return datetime.strptime(text_val, "%Y%m%d").date()
+            except ValueError:
+                return None
+        # Smart Battery Data Specification 16-bit packed date:
+        # bits 15..9 = year - 1980, bits 8..5 = month (1..12), bits 4..0 = day (1..31)
+        year = ((value >> 9) & 0x7F) + 1980
+        month = (value >> 5) & 0x0F
+        day = value & 0x1F
+        try:
+            return date(year, month, day)
+        except ValueError:
+            return None
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%Y%m%d"):
+            try:
+                return datetime.strptime(text[:10], fmt).date()
+            except ValueError:
+                continue
+        try:
+            return datetime.fromisoformat(text.replace("Z", "+00:00")).date()
+        except ValueError:
+            return None
+    return None
+
+
+def normalize_battery_payload(
+    raw: Mapping[str, Any],
+    *,
+    captured_at: datetime | None = None,
+) -> RawBatteryTelemetry:
+    """Normalize flat or nested AppleSmartBattery/IOPMPowerSource dictionaries."""
+    candidates = _collect_candidate_dicts(raw)
+
+    design_capacity = _to_int(_lookup_value(candidates, "DesignCapacity", "design_capacity_mah"))
+    nominal_capacity = _to_int(
+        _lookup_value(candidates, "NominalChargeCapacity", "nominal_charge_capacity_mah")
+    )
+
+    raw_max_candidate = _to_int(
+        _lookup_value(candidates, "AppleRawMaxCapacity", "apple_raw_max_capacity_mah")
+    )
+    if raw_max_candidate is None:
+        fallback_max = _to_int(_lookup_value(candidates, "MaxCapacity"))
+        # MaxCapacity <= 100 on iOS represents percentage, not mAh.
+        if fallback_max is not None and fallback_max > 200:
+            raw_max_candidate = fallback_max
+
+    raw_current = _to_int(
+        _lookup_value(
+            candidates, "AppleRawCurrentCapacity", "apple_raw_current_capacity_mah"
+        )
+    )
+    cycle_count = _to_int(_lookup_value(candidates, "CycleCount", "cycle_count"))
+    voltage_mv = _decode_voltage_mv(_lookup_value(candidates, "Voltage", "voltage_mv"))
+    amperage_ma = _decode_signed_amperage(
+        _lookup_value(candidates, "InstantAmperage", "Amperage", "instant_amperage_ma")
+    )
+    temperature_c = _decode_temperature_c(
+        _lookup_value(candidates, "Temperature", "temperature_c")
+    )
+
+    soc = _to_int(
+        _lookup_value(candidates, "CurrentCapacity", "StateOfCharge", "state_of_charge_pct")
+    )
+    if soc is not None and not (0 <= soc <= 100):
+        soc = None
+
+    is_charging = _to_bool(_lookup_value(candidates, "IsCharging", "is_charging"))
+    external_connected = _to_bool(
+        _lookup_value(candidates, "ExternalConnected", "external_connected")
+    )
+    serial_val = _lookup_value(candidates, "Serial", "BatterySerialNumber", "serial")
+    serial = str(serial_val).strip() if serial_val is not None else ""
+    manufacture_date = _decode_manufacture_date(
+        _lookup_value(candidates, "ManufactureDate", "manufacture_date")
+    )
+
+    return RawBatteryTelemetry(
+        design_capacity_mah=design_capacity,
+        nominal_charge_capacity_mah=nominal_capacity,
+        apple_raw_max_capacity_mah=raw_max_candidate,
+        apple_raw_current_capacity_mah=raw_current,
+        cycle_count=cycle_count,
+        voltage_mv=voltage_mv,
+        instant_amperage_ma=amperage_ma,
+        temperature_c=temperature_c,
+        state_of_charge_pct=soc,
+        is_charging=is_charging,
+        external_connected=external_connected,
+        serial=serial,
+        manufacture_date=manufacture_date,
+        raw_source=dict(raw),
+        captured_at=captured_at or datetime.now(UTC),
+    )
+
+
+def analyze_battery(
+    telemetry: RawBatteryTelemetry,
+    *,
+    settings_health_pct: float | None = None,
+    first_use_date: date | None = None,
+    documented_replacement: bool = False,
+    reference_date: date | None = None,
+) -> BatteryAssessment:
+    """Run Module 2 capacity ratio, Settings-gap, and boost plausibility checks."""
+    findings: list[Finding] = []
+    design = telemetry.design_capacity_mah
+    nominal = telemetry.nominal_charge_capacity_mah
+    raw_max = telemetry.apple_raw_max_capacity_mah
+
+    nominal_ratio_pct: float | None = None
+    raw_ratio_pct: float | None = None
+    if design is not None and design > 0:
+        if nominal is not None and nominal > 0:
+            nominal_ratio_pct = round((nominal / design) * 100.0, 1)
+        if raw_max is not None and raw_max > 0:
+            raw_ratio_pct = round((raw_max / design) * 100.0, 1)
+
+    available_ratios = [r for r in (nominal_ratio_pct, raw_ratio_pct) if r is not None]
+    effective_real_health = round(min(available_ratios), 1) if available_ratios else None
+
+    settings_gap_pct: float | None = None
+    if settings_health_pct is not None and effective_real_health is not None:
+        settings_gap_pct = round(settings_health_pct - effective_real_health, 1)
+
+    power_w: float | None = None
+    if telemetry.voltage_mv is not None and telemetry.instant_amperage_ma is not None:
+        power_w = round(
+            (telemetry.voltage_mv / 1000.0) * (telemetry.instant_amperage_ma / 1000.0),
+            2,
+        )
+
+    if effective_real_health is None:
+        findings.append(
+            Finding(
+                code="BATTERY_CAPACITY_UNAVAILABLE",
+                module="M2",
+                severity=Severity.CAUTION,
+                title="Raw battery capacity fields unavailable",
+                detail=(
+                    "DesignCapacity or raw capacity keys were missing from battery telemetry. "
+                    "Cross-check with 3uTools / iMazing and a USB-C Wh charge test."
+                ),
+            )
+        )
+    elif effective_real_health < 78.0:
+        findings.append(
+            Finding(
+                code="BATTERY_CRITICAL_DEGRADATION",
+                module="M2",
+                severity=Severity.AVOID,
+                title=f"Severely degraded battery ({effective_real_health:.1f}% real capacity)",
+                detail=(
+                    "Raw capacity is below 78% of factory design capacity. Expect rapid "
+                    "drain or service replacement cost immediately after purchase."
+                ),
+                evidence={"effective_real_health_pct": effective_real_health},
+            )
+        )
+    elif effective_real_health < 85.0:
+        findings.append(
+            Finding(
+                code="BATTERY_MODERATE_DEGRADATION",
+                module="M2",
+                severity=Severity.CAUTION,
+                title=f"Aged battery capacity ({effective_real_health:.1f}% real capacity)",
+                detail=(
+                    "Raw battery health sits in the 78–85% range; factor battery replacement "
+                    "into price negotiation."
+                ),
+                evidence={"effective_real_health_pct": effective_real_health},
+            )
+        )
+    else:
+        findings.append(
+            Finding(
+                code="BATTERY_CAPACITY_HEALTHY",
+                module="M2",
+                severity=Severity.PASS,
+                title=f"Raw battery capacity healthy ({effective_real_health:.1f}%)",
+                detail=(
+                    "Nominal and raw AppleSmartBattery capacity ratios are >= 85% of "
+                    "factory design capacity."
+                ),
+                evidence={"effective_real_health_pct": effective_real_health},
+            )
+        )
+
+    if settings_gap_pct is not None:
+        if settings_gap_pct >= 10.0:
+            findings.append(
+                Finding(
+                    code="BATTERY_SETTINGS_GAP_BOOST",
+                    module="M2",
+                    severity=Severity.AVOID,
+                    title=(
+                        f"Battery boost suspected: Settings shows {settings_health_pct:.0f}% "
+                        f"vs {effective_real_health:.1f}% raw ({settings_gap_pct:+.1f} pp)"
+                    ),
+                    detail=(
+                        "iOS Settings Maximum Capacity exceeds raw AppleSmartBattery capacity "
+                        "by >= 10 percentage points — classic BMS reprogramming/boost symptom."
+                    ),
+                    evidence={
+                        "settings_health_pct": settings_health_pct,
+                        "effective_real_health_pct": effective_real_health,
+                        "gap_pct": settings_gap_pct,
+                    },
+                )
+            )
+        elif settings_gap_pct >= 5.0:
+            findings.append(
+                Finding(
+                    code="BATTERY_SETTINGS_GAP_MINOR",
+                    module="M2",
+                    severity=Severity.CAUTION,
+                    title=(
+                        f"Settings vs raw battery gap ({settings_gap_pct:+.1f} pp) — "
+                        "verify with USB-C Wh test"
+                    ),
+                    detail=(
+                        "Minor divergence between iOS Settings percentage and raw capacity "
+                        "ratios; confirm real capacity with a 20% -> 80% USB-C Wh measurement."
+                    ),
+                    evidence={"gap_pct": settings_gap_pct},
+                )
+            )
+
+    cycles = telemetry.cycle_count
+    if cycles is not None:
+        high_health_claim = (
+            effective_real_health is not None and effective_real_health >= 98.0
+        ) or (settings_health_pct is not None and settings_health_pct >= 99.0)
+        if high_health_claim and cycles > 400:
+            findings.append(
+                Finding(
+                    code="BATTERY_IMPLAUSIBLE_HIGH_HEALTH_CYCLES",
+                    module="M2",
+                    severity=Severity.AVOID,
+                    title=(
+                        f"Implausible health at {cycles} cycles — BMS boost suspected"
+                    ),
+                    detail=(
+                        f"Reported health >= 98–99% at {cycles} charge cycles contradicts "
+                        "normal Li-ion aging curves and strongly indicates BMS reset/boosting."
+                    ),
+                    evidence={
+                        "cycle_count": cycles,
+                        "effective_real_health_pct": effective_real_health,
+                        "settings_health_pct": settings_health_pct,
+                    },
+                )
+            )
+
+        if first_use_date is not None and not documented_replacement:
+            today = reference_date or date.today()
+            age_days = (today - first_use_date).days
+            very_high_health = (
+                (effective_real_health is not None and effective_real_health >= 99.0)
+                or (settings_health_pct is not None and settings_health_pct >= 99.0)
+            )
+            if age_days >= 540 and cycles < 20 and very_high_health:
+                findings.append(
+                    Finding(
+                        code="BATTERY_SUSPICIOUS_LOW_CYCLES_OLD_DEVICE",
+                        module="M2",
+                        severity=Severity.CAUTION,
+                        title=(
+                            f"Only {cycles} cycles on a {age_days}-day-old device "
+                            "without documented battery replacement"
+                        ),
+                        detail=(
+                            "Near-zero cycle count paired with 99–100% health on an older "
+                            "iPhone requires Apple Parts & Service History proof of an "
+                            "authorized Genuine battery replacement."
+                        ),
+                        evidence={"cycle_count": cycles, "device_age_days": age_days},
+                    )
+                )
+
+    if (
+        telemetry.manufacture_date is not None
+        and first_use_date is not None
+        and telemetry.manufacture_date > first_use_date
+    ):
+        findings.append(
+            Finding(
+                code="BATTERY_MFG_AFTER_FIRST_USE",
+                module="M2",
+                severity=Severity.AVOID,
+                title=(
+                    f"Battery manufacture date ({telemetry.manufacture_date.isoformat()}) "
+                    f"is newer than first use ({first_use_date.isoformat()})"
+                ),
+                detail=(
+                    "A battery manufactured after the iPhone's first activation date "
+                    "indicates an undocumented replacement or reprogrammed BMS date."
+                ),
+                evidence={
+                    "manufacture_date": telemetry.manufacture_date.isoformat(),
+                    "first_use_date": first_use_date.isoformat(),
+                },
+            )
+        )
+
+    if (
+        nominal_ratio_pct is not None
+        and raw_ratio_pct is not None
+        and abs(nominal_ratio_pct - raw_ratio_pct) >= 12.0
+    ):
+        findings.append(
+            Finding(
+                code="BATTERY_NOMINAL_RAW_DIVERGENCE",
+                module="M2",
+                severity=Severity.CAUTION,
+                title=(
+                    f"Nominal ({nominal_ratio_pct:.1f}%) vs RawMax ({raw_ratio_pct:.1f}%) "
+                    "capacity divergence"
+                ),
+                detail=(
+                    "Large gap between NominalChargeCapacity and AppleRawMaxCapacity "
+                    "suggests uncalibrated gas gauge or recent BMS tampering."
+                ),
+                evidence={
+                    "nominal_ratio_pct": nominal_ratio_pct,
+                    "raw_ratio_pct": raw_ratio_pct,
+                },
+            )
+        )
+
+    if telemetry.temperature_c is not None and (
+        telemetry.temperature_c > 42.0 or telemetry.temperature_c < 0.0
+    ):
+        findings.append(
+            Finding(
+                code="BATTERY_TEMPERATURE_ANOMALY",
+                module="M2",
+                severity=Severity.CAUTION,
+                title=f"Abnormal battery temperature ({telemetry.temperature_c:.1f} °C)",
+                detail=(
+                    "Battery thermistor reading is outside safe operating bounds (0–42 °C), "
+                    "indicating thermal stress or faulty thermistor/flex."
+                ),
+                evidence={"temperature_c": telemetry.temperature_c},
+            )
+        )
+
+    return BatteryAssessment(
+        overall_severity=worst_severity(f.severity for f in findings),
+        design_capacity_mah=design,
+        nominal_charge_capacity_mah=nominal,
+        apple_raw_max_capacity_mah=raw_max,
+        nominal_ratio_pct=nominal_ratio_pct,
+        raw_ratio_pct=raw_ratio_pct,
+        effective_real_health_pct=effective_real_health,
+        settings_health_pct=settings_health_pct,
+        settings_gap_pct=settings_gap_pct,
+        cycle_count=cycles,
+        voltage_mv=telemetry.voltage_mv,
+        instant_amperage_ma=telemetry.instant_amperage_ma,
+        power_w=power_w,
+        temperature_c=telemetry.temperature_c,
+        state_of_charge_pct=telemetry.state_of_charge_pct,
+        manufacture_date=telemetry.manufacture_date,
+        findings=findings,
+    )
+
+
+def detect_frozen_telemetry(
+    samples: Sequence[RawBatteryTelemetry],
+    *,
+    min_samples: int = 5,
+) -> Finding | None:
+    """Detect frozen voltage/amperage/temperature telemetry during live charging."""
+    if len(samples) < min_samples:
+        return None
+    window = samples[-min_samples:]
+    if not any(sample.is_charging for sample in window):
+        return None
+    signatures = {
+        (sample.voltage_mv, sample.instant_amperage_ma, sample.temperature_c)
+        for sample in window
+    }
+    if len(signatures) == 1:
+        return Finding(
+            code="BATTERY_TELEMETRY_FROZEN",
+            module="M2",
+            severity=Severity.CAUTION,
+            title=f"Charging telemetry remained completely static across {min_samples} polls",
+            detail=(
+                "Voltage, current, and temperature did not change while charging. "
+                "Verify charging IC/USB-C cable stability and live current draw."
+            ),
+            evidence={"sample_count": min_samples},
+        )
+    return None
+
+
+def evaluate_wh_check(
+    *,
+    claimed_health_pct: float,
+    measured_wh: float | None = None,
+    product_type: str | None = None,
+    design_capacity_mah: int | None = None,
+    start_soc_pct: float = 20.0,
+    end_soc_pct: float = 80.0,
+    nominal_voltage_v: float = DEFAULT_NOMINAL_VOLTAGE_V,
+) -> WhCheckResult:
+    """Compare USB-C Power Meter watt-hours against expected 20% -> 80% battery intake."""
+    if claimed_health_pct <= 0 or claimed_health_pct > 120:
+        raise ValueError("claimed_health_pct must be between 0 and 120")
+    if start_soc_pct < 0 or end_soc_pct > 100 or end_soc_pct <= start_soc_pct:
+        raise ValueError("end_soc_pct must be greater than start_soc_pct within 0..100")
+    if nominal_voltage_v <= 0:
+        raise ValueError("nominal_voltage_v must be positive")
+    if measured_wh is not None and measured_wh <= 0:
+        raise ValueError("measured_wh must be positive")
+
+    resolved_capacity = design_capacity_mah
+    if resolved_capacity is None and product_type is not None:
+        preset = BATTERY_PRESETS.get(product_type)
+        if preset is not None:
+            resolved_capacity = preset.design_capacity_mah
+
+    if resolved_capacity is None or resolved_capacity <= 0:
+        raise ValueError(
+            "Valid design_capacity_mah or known product_type preset is required"
+        )
+
+    design_ah = resolved_capacity / 1000.0
+    delta_soc = (end_soc_pct - start_soc_pct) / 100.0
+    claimed_ratio = claimed_health_pct / 100.0
+
+    full_100_base_wh = design_ah * nominal_voltage_v * delta_soc
+    claimed_base_wh = full_100_base_wh * claimed_ratio
+
+    expected_min_wh = round(claimed_base_wh * WH_EFFICIENCY_LOW, 2)
+    expected_mid_wh = round(claimed_base_wh * WH_EFFICIENCY_MID, 2)
+    expected_max_wh = round(claimed_base_wh * WH_EFFICIENCY_HIGH, 2)
+
+    est_min_pct: float | None = None
+    est_mid_pct: float | None = None
+    est_max_pct: float | None = None
+    health_delta_pct: float | None = None
+    finding: Finding | None = None
+
+    if measured_wh is not None:
+        est_min_pct = round(
+            (measured_wh / (full_100_base_wh * WH_EFFICIENCY_HIGH)) * 100.0, 1
+        )
+        est_mid_pct = round(
+            (measured_wh / (full_100_base_wh * WH_EFFICIENCY_MID)) * 100.0, 1
+        )
+        est_max_pct = round(
+            (measured_wh / (full_100_base_wh * WH_EFFICIENCY_LOW)) * 100.0, 1
+        )
+        health_delta_pct = round(claimed_health_pct - est_mid_pct, 1)
+
+        if (
+            measured_wh >= expected_min_wh * 0.96
+            and measured_wh <= expected_max_wh * 1.08
+        ):
+            finding = Finding(
+                code="WH_CONSISTENT",
+                module="M2",
+                severity=Severity.PASS,
+                title=(
+                    f"Measured {measured_wh:.2f} Wh matches claimed "
+                    f"{claimed_health_pct:.0f}% health"
+                ),
+                detail=(
+                    f"USB-C intake falls inside expected {expected_min_wh:.2f}–"
+                    f"{expected_max_wh:.2f} Wh window (estimated real health ~{est_mid_pct:.1f}%)."
+                ),
+                evidence={
+                    "measured_wh": measured_wh,
+                    "expected_min_wh": expected_min_wh,
+                    "expected_max_wh": expected_max_wh,
+                    "estimated_health_mid_pct": est_mid_pct,
+                },
+            )
+        elif health_delta_pct >= 10.0:
+            finding = Finding(
+                code="WH_BOOST_SUSPECTED",
+                module="M2",
+                severity=Severity.AVOID,
+                title=(
+                    f"Measured {measured_wh:.2f} Wh implies ~{est_mid_pct:.1f}% real health "
+                    f"vs {claimed_health_pct:.0f}% claimed"
+                ),
+                detail=(
+                    f"Measured energy is {health_delta_pct:.1f} percentage points below the "
+                    f"claimed {claimed_health_pct:.0f}% capacity ({expected_min_wh:.2f}–"
+                    f"{expected_max_wh:.2f} Wh expected). Strong indicator of BMS boosting."
+                ),
+                evidence={
+                    "measured_wh": measured_wh,
+                    "estimated_health_mid_pct": est_mid_pct,
+                    "health_delta_pct": health_delta_pct,
+                },
+            )
+        elif measured_wh < expected_min_wh:
+            finding = Finding(
+                code="WH_BELOW_EXPECTED",
+                module="M2",
+                severity=Severity.CAUTION,
+                title=(
+                    f"Measured {measured_wh:.2f} Wh is slightly below expected "
+                    f"{expected_min_wh:.2f}–{expected_max_wh:.2f} Wh"
+                ),
+                detail=(
+                    f"Estimated real battery health is ~{est_mid_pct:.1f}%. Repeat a clean "
+                    "charge pass with screen off before finalizing."
+                ),
+                evidence={
+                    "measured_wh": measured_wh,
+                    "estimated_health_mid_pct": est_mid_pct,
+                },
+            )
+        else:
+            finding = Finding(
+                code="WH_ABOVE_EXPECTED",
+                module="M2",
+                severity=Severity.INFO,
+                title=(
+                    f"Measured {measured_wh:.2f} Wh exceeds upper window "
+                    f"({expected_max_wh:.2f} Wh)"
+                ),
+                detail=(
+                    "Higher intake than expected typically occurs when screen-on usage, "
+                    "cellular radio, or wireless heat losses occurred during charging."
+                ),
+                evidence={"measured_wh": measured_wh, "expected_max_wh": expected_max_wh},
+            )
+
+    return WhCheckResult(
+        product_type=product_type,
+        design_capacity_mah=resolved_capacity,
+        nominal_voltage_v=nominal_voltage_v,
+        start_soc_pct=start_soc_pct,
+        end_soc_pct=end_soc_pct,
+        claimed_health_pct=claimed_health_pct,
+        expected_min_wh=expected_min_wh,
+        expected_mid_wh=expected_mid_wh,
+        expected_max_wh=expected_max_wh,
+        measured_wh=measured_wh,
+        estimated_health_min_pct=est_min_pct,
+        estimated_health_mid_pct=est_mid_pct,
+        estimated_health_max_pct=est_max_pct,
+        health_delta_pct=health_delta_pct,
+        finding=finding,
+    )
