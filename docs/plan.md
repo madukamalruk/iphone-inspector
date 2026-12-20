@@ -152,6 +152,15 @@
 
 ---
 
+### Slice 13 — v1.4 Custom Branding, UI Polish, Design System & Flagship README (`~30 min`)
+- **Goal:** Generate custom desktop app icon + multi-size Windows `.ico`, wire favicon/brand icon across React + FastAPI + PyInstaller `.spec`, fix `Module & code` underscore wrapping + `<740px` static topbar, author `docs/DESIGN.md`, capture live UI showcase screenshot, write flagship `README.md`, rebuild `.exe`, and release `v1.4.0` on GitHub.
+- **Tasks:**
+  - [x] Generate & crop clean squircle `assets/icon.png`, `packaging/icon.ico`, `frontend/src/assets/app-icon.png`, `frontend/public/icon.png`, and `frontend/public/favicon.ico`, and wire into `app.py`, `index.html`, `App.tsx`, `styles.css`, and `iphone_inspector.spec`.
+  - [x] Fix `Module & code` `<wbr />` breaks (`OverviewTab.tsx`) and static `<740px` topbar (`styles.css`), author `docs/DESIGN.md`, and verify via `ruff`, `pyright`, `pytest` (`105` passed), `tsc`, `vite build`, and live browser QA (`1280×800` + `640×600`, `0` console/404 errors).
+  - [x] Write flagship `README.md` with real `docs/assets/compare-shortlist.png`, rebuild `.exe` with native icon, re-verify `--smoke-test` & live USB probe, commit locally, push `main`, and push `v1.4.0` tag.
+
+---
+
 ## Candidate Project Skills (Earned Only)
 *Create `.agents/skills/<name>/SKILL.md` only after the pattern repeats twice:*
 - `add-panic-signature` — Adding/verifying new `.ips` panic fixtures and signature rules.

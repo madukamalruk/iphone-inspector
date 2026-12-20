@@ -8,7 +8,7 @@ import secrets
 from pathlib import Path
 
 from fastapi import FastAPI, Request, Response
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from iphone_inspector import APP_NAME, __version__
@@ -77,6 +77,20 @@ def create_app(
     assets_dir = resolved_web_out / "assets"
     if assets_dir.is_dir():
         app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+
+    @app.get("/icon.png", include_in_schema=False)
+    async def serve_icon() -> Response:
+        icon_path = resolved_web_out / "icon.png"
+        if icon_path.is_file():
+            return FileResponse(str(icon_path), media_type="image/png")
+        return Response(status_code=204)
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    async def serve_favicon() -> Response:
+        fav_path = resolved_web_out / "favicon.ico"
+        if fav_path.is_file():
+            return FileResponse(str(fav_path), media_type="image/x-icon")
+        return Response(status_code=204)
 
     @app.get("/", include_in_schema=False)
     async def serve_index() -> HTMLResponse:

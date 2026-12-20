@@ -82,6 +82,7 @@ exe = EXE(
     [],
     exclude_binaries=True,
     name="iPhoneInspector",
+    icon=str(SPEC_DIR / "icon.ico"),
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

@@ -24,6 +24,20 @@ const SEVERITY_ORDER: Record<Severity, number> = {
   PASS: 4,
 };
 
+function renderBreakableCode(code: string) {
+  const parts = code.split("_");
+  return parts.map((part, idx) => (
+    <span key={`${part}-${idx}`}>
+      {part}
+      {idx < parts.length - 1 && (
+        <>
+          _<wbr />
+        </>
+      )}
+    </span>
+  ));
+}
+
 function copyFallback(text: string): boolean {
   const textarea = document.createElement("textarea");
   textarea.value = text;
@@ -221,7 +235,9 @@ export function OverviewTab({
                       <div className="supporting">{finding.detail}</div>
                     </td>
                     <td className="finding-reference mono">
-                      {finding.module}<br />{finding.code}
+                      {finding.module}
+                      <br />
+                      {renderBreakableCode(finding.code)}
                     </td>
                   </tr>
                 ))}

@@ -9,9 +9,9 @@ import {
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
-  Smartphone,
   Usb,
 } from "lucide-react";
+import appIconUrl from "./assets/app-icon.png";
 import {
   clearHistory,
   confirmANumber,
@@ -476,7 +476,7 @@ export function App() {
       <aside className="sidebar">
         <div className="brand-block">
           <div className="brand-mark">
-            <Smartphone size={18} />
+            <img src={appIconUrl} alt="" className="brand-icon" />
           </div>
           <div>
             <h1 className="brand-title">iPhone Inspector</h1>
