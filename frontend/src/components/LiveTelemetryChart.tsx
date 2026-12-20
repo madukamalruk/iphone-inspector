@@ -152,6 +152,7 @@ export function LiveTelemetryChart({
         }
         closedIntentionally = true;
         source.close();
+        stopChargeTest();
         setStreaming(false);
         return;
       }
@@ -160,6 +161,7 @@ export function LiveTelemetryChart({
         setStreamError("Telemetry stream disconnected or unavailable.");
         closedIntentionally = true;
         source.close();
+        stopChargeTest();
         setStreaming(false);
       }
     });
@@ -218,7 +220,19 @@ export function LiveTelemetryChart({
   const avgWatts =
     chargeTest.powerSamples > 0 ? chargeTest.powerSumW / chargeTest.powerSamples : null;
 
+  const testStatus = streamError && chargeTest.startMs !== null
+    ? "Interrupted"
+    : chargeTest.running
+      ? projectedHealthPct == null ? "Measuring" : "Projection available"
+      : chargeTest.startMs === null ? "Not started" : "Stopped";
+
+  function stopChargeTest() {
+    chargeRunningRef.current = false;
+    setChargeTest((prev) => prev.running ? { ...prev, running: false } : prev);
+  }
+
   const handleStartChargeTest = () => {
+    chargeRunningRef.current = true;
     if (!streaming) {
       setStreamError(null);
       setRetrySeq((seq) => seq + 1);
@@ -244,131 +258,11 @@ export function LiveTelemetryChart({
 
   return (
     <div className="panel">
-      <div className="panel-header">
-        <h3 className="panel-title">
-          <Activity size={16} /> Live 1 Hz Charging Telemetry
-        </h3>
-        <div className="toolbar-controls">
-          {streamError && (
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => {
-                setStreamError(null);
-                setRetrySeq((seq) => seq + 1);
-                setStreaming(true);
-              }}
-            >
-              <RotateCw size={14} /> Retry Stream
-            </button>
-          )}
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => setStreaming((prev) => !prev)}
-          >
-            {streaming ? <Pause size={14} /> : <Play size={14} />}
-            {streaming ? "Pause Stream" : "Resume Stream"}
-          </button>
-        </div>
-      </div>
-
-      {streamError && (
-        <div className="banner banner-info" style={{ marginBottom: 10 }}>
-          {streamError}
-        </div>
-      )}
-
-      {frozenWarning && (
-        <div className="banner banner-hard-stop" role="alert" style={{ marginBottom: 10 }}>
-          <div>
-            <strong style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <AlertTriangle size={15} /> [{frozenWarning.code}] {frozenWarning.title}
-            </strong>
-            <div>{frozenWarning.detail}</div>
-          </div>
-        </div>
-      )}
-
-      <div className="stats-grid" style={{ marginBottom: 12 }}>
-        <div className="stat-tile">
-          <div className="stat-tile-head">Voltage</div>
-          <div className="stat-value tabular mono">
-            {latest?.voltage_mv != null ? `${latest.voltage_mv} mV` : "—"}
-          </div>
-        </div>
-        <div className="stat-tile">
-          <div className="stat-tile-head">Instant Current</div>
-          <div className="stat-value tabular mono">
-            {latest?.instant_amperage_ma != null
-              ? `${latest.instant_amperage_ma} mA`
-              : "—"}
-          </div>
-        </div>
-        <div className="stat-tile">
-          <div className="stat-tile-head">Power Draw</div>
-          <div className="stat-value tabular mono">
-            {latest?.power_w != null ? `${latest.power_w.toFixed(2)} W` : "—"}
-          </div>
-        </div>
-        <div className="stat-tile">
-          <div className="stat-tile-head">Thermistor / SoC</div>
-          <div className="stat-value tabular mono">
-            {latest?.temperature_c != null ? `${latest.temperature_c.toFixed(1)} °C` : "—"}{" "}
-            / {latest?.state_of_charge_pct != null ? `${latest.state_of_charge_pct}%` : "—"}
-          </div>
-        </div>
-      </div>
-
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        width="100%"
-        height="132"
-        role="img"
-        aria-label="Live battery voltage and current telemetry chart"
-        style={{
-          background: "#f8fafc",
-          border: "1px solid var(--border)",
-          borderRadius: 7,
-          display: "block",
-        }}
-      >
-        <line
-          x1={padX}
-          y1={height / 2}
-          x2={width - padX}
-          y2={height / 2}
-          stroke="#e2e8f0"
-          strokeDasharray="4 4"
-        />
-        {voltages.length >= 2 && (
-          <path
-            d={buildPath(voltages, vMin, vMax)}
-            fill="none"
-            stroke="#0f4c81"
-            strokeWidth="2.2"
-          />
-        )}
-        {currents.length >= 2 && (
-          <path
-            d={buildPath(currents, cMin, cMax)}
-            fill="none"
-            stroke="#15803d"
-            strokeWidth="2"
-          />
-        )}
-      </svg>
-      <div className="device-meta" style={{ marginTop: 6 }}>
-        <span>Blue: Voltage (mV)</span>
-        <span>Green: Instant Current (mA)</span>
-        <span className="tabular">Samples buffered: {samples.length}</span>
-      </div>
-
-      <div style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--border)" }}>
-        <div className="panel-header" style={{ marginBottom: 6 }}>
-          <h4 className="panel-title" style={{ fontSize: 14 }}>
-            <Timer size={15} /> Laptop-Only Timed USB Charge Test (Coulomb Counter)
-          </h4>
+      <section className="charge-test-section">
+        <div className="panel-header">
+          <h3 className="panel-title">
+            <Timer size={15} /> Timed USB Charge Test
+          </h3>
           <div className="toolbar-controls">
             {!chargeTest.running ? (
               <button
@@ -382,7 +276,7 @@ export function LiveTelemetryChart({
               <button
                 type="button"
                 className="btn btn-sm"
-                onClick={() => setChargeTest((prev) => ({ ...prev, running: false }))}
+                onClick={stopChargeTest}
               >
                 <Pause size={13} /> Stop
               </button>
@@ -390,16 +284,21 @@ export function LiveTelemetryChart({
             <button
               type="button"
               className="btn btn-sm"
-              onClick={() => setChargeTest(INITIAL_CHARGE_TEST)}
+              disabled={chargeTest.startMs === null}
+              onClick={() => {
+                chargeRunningRef.current = false;
+                setChargeTest(INITIAL_CHARGE_TEST);
+              }}
             >
               <RotateCcw size={13} /> Reset
             </button>
           </div>
         </div>
-        <div className="brand-sub">
-          Integrates live pack current (∫ I(t) dt) and energy (∫ V·I dt) from the laptop USB
-          link — no external watt-hour hardware meter required. Run until ΔSoC &gt;= 3% to project
-          pack health.
+        <div className="inline-metrics">
+          <span className={`badge ${streamError ? "badge-CAUTION" : "badge-INFO"}`} role="status">
+            {testStatus}
+          </span>
+          <span className="supporting">Health projection needs at least a 3-point charge increase.</span>
         </div>
 
         {(chargeTest.running || chargeTest.sampleCount > 0 || chargeTest.startMs !== null) && (
@@ -436,12 +335,136 @@ export function LiveTelemetryChart({
                 {projectedHealthPct != null
                   ? `~${projectedHealthPct.toFixed(1)}% (${Math.round(estimatedPackMah!)} mAh)`
                   : deltaSocPct != null && deltaSocPct < 3
-                    ? "Needs ΔSoC >= 3%"
-                    : "Measuring..."}
+                    ? "Needs +3 pp SoC"
+                    : chargeTest.running ? "Waiting for data" : "Unavailable"}
               </span>
             </div>
           </div>
         )}
+      </section>
+
+      <div className="panel-header telemetry-heading">
+        <h3 className="panel-title">
+          <Activity size={16} aria-hidden="true" /> {mode === "demo" ? "Demo" : "Live"} Charging Telemetry
+        </h3>
+        <div className="toolbar-controls">
+          {streamError && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                setStreamError(null);
+                setRetrySeq((seq) => seq + 1);
+                setStreaming(true);
+              }}
+            >
+              <RotateCw size={14} /> Retry Stream
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => {
+              if (streaming) stopChargeTest();
+              setStreaming(!streaming);
+            }}
+          >
+            {streaming ? <Pause size={14} /> : <Play size={14} />}
+            {streaming ? "Pause Stream" : "Resume Stream"}
+          </button>
+        </div>
+      </div>
+
+      {streamError && (
+        <div className="banner banner-info" style={{ marginBottom: 10 }}>
+          {streamError}
+        </div>
+      )}
+
+      {frozenWarning && (
+        <div className="banner banner-hard-stop" role="alert" style={{ marginBottom: 10 }}>
+          <div>
+            <strong style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <AlertTriangle size={15} /> [{frozenWarning.code}] {frozenWarning.title}
+            </strong>
+            <div>{frozenWarning.detail}</div>
+          </div>
+        </div>
+      )}
+
+      <div className="telemetry-metrics">
+        <div className="telemetry-metric">
+          <div className="stat-tile-head">Voltage</div>
+          <div className="stat-value tabular mono">
+            {latest?.voltage_mv != null ? `${latest.voltage_mv} mV` : "—"}
+          </div>
+        </div>
+        <div className="telemetry-metric">
+          <div className="stat-tile-head">Instant Current</div>
+          <div className="stat-value tabular mono">
+            {latest?.instant_amperage_ma != null
+              ? `${latest.instant_amperage_ma} mA`
+              : "—"}
+          </div>
+        </div>
+        <div className="telemetry-metric">
+          <div className="stat-tile-head">Power Draw</div>
+          <div className="stat-value tabular mono">
+            {latest?.power_w != null ? `${latest.power_w.toFixed(2)} W` : "—"}
+          </div>
+        </div>
+        <div className="telemetry-metric">
+          <div className="stat-tile-head">Thermistor / SoC</div>
+          <div className="stat-value tabular mono">
+            {latest?.temperature_c != null ? `${latest.temperature_c.toFixed(1)} °C` : "—"}{" "}
+            / {latest?.state_of_charge_pct != null ? `${latest.state_of_charge_pct}%` : "—"}
+          </div>
+        </div>
+      </div>
+
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        width="100%"
+        height="132"
+        role="img"
+        aria-label="Live battery voltage and current telemetry chart"
+        style={{
+          background: "#f8fafc",
+          border: "1px solid var(--border)",
+          borderRadius: 7,
+          display: "block",
+        }}
+      >
+        <line
+          x1={padX}
+          y1={height / 2}
+          x2={width - padX}
+          y2={height / 2}
+          stroke="var(--control-border)"
+          strokeDasharray="4 4"
+        />
+        {voltages.length >= 2 && (
+          <path
+            d={buildPath(voltages, vMin, vMax)}
+            fill="none"
+            stroke="#0f4c81"
+            strokeWidth="2.2"
+          />
+        )}
+        {currents.length >= 2 && (
+          <path
+            d={buildPath(currents, cMin, cMax)}
+            fill="none"
+            stroke="var(--pass-ink)"
+            strokeDasharray="5 3"
+            strokeWidth="2"
+          />
+        )}
+      </svg>
+      <div className="device-meta" style={{ marginTop: 6 }}>
+        <span>Solid blue: Voltage (mV)</span>
+        <span>Dashed green: Instant Current (mA)</span>
+        <span className="tabular">Samples buffered: {samples.length}</span>
       </div>
     </div>
   );

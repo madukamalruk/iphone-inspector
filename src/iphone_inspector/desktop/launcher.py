@@ -316,7 +316,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             url=server.base_url,
             width=1360,
             height=860,
-            min_size=(960, 680),
+            min_size=(600, 560),
         )
         webview_mod.start(gui="edgechromium", debug=False)
         return 0

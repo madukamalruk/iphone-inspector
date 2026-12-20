@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { FolderSearch, GitCompare, ListPlus, Trash2 } from "lucide-react";
 import type { SessionComparisonEntry } from "../types";
 import { VerdictBadge } from "./Badge";
+import { formatBatteryGap, formatBatteryPercent } from "./batteryEvidence";
 
 interface Props {
   mode: "usb" | "demo";
@@ -15,8 +17,12 @@ const TIER_META: Record<string, { label: string; badge: string }> = {
   TIER_1_BEST: { label: "Tier 1 Best", badge: "badge-PASS" },
   TIER_2_ACCEPTABLE: { label: "Tier 2 Acceptable", badge: "badge-INFO" },
   CAUTION_VERIFY: { label: "Verify", badge: "badge-CAUTION" },
-  AVOID: { label: "Avoid", badge: "badge-AVOID" },
+  AVOID: { label: "Avoid Region", badge: "badge-AVOID" },
 };
+
+function serialLabel(entry: SessionComparisonEntry): string {
+  return entry.serial_suffix ? `SN ••••${entry.serial_suffix}` : "Serial unavailable";
+}
 
 export function SessionCompareTab({
   mode,
@@ -26,21 +32,63 @@ export function SessionCompareTab({
   onLoadDemoShortlist,
   onClearHistory,
 }: Props) {
+  const [openingId, setOpeningId] = useState<string | null>(null);
+  const [clearing, setClearing] = useState(false);
+  // API order already incorporates verdict, score and tie-breakers across both sources.
+  const candidates = entries.filter((entry) => entry.source_mode === mode);
+  const leader = candidates[0];
+  const runnerUp = candidates[1];
+  const hasWinner = leader?.verdict === "BUY";
+  const busy = openingId !== null || loadingShortlist || clearing;
+
+  async function inspect(entryId: string) {
+    setOpeningId(entryId);
+    try {
+      await onLoadEntry(entryId);
+    } finally {
+      setOpeningId(null);
+    }
+  }
+
+  async function clear() {
+    setClearing(true);
+    try {
+      await onClearHistory();
+    } finally {
+      setClearing(false);
+    }
+  }
+
+  function reportButton(entry: SessionComparisonEntry, primary = false) {
+    return (
+      <button
+        type="button"
+        className={`btn btn-sm${primary ? " btn-primary" : ""}`}
+        disabled={busy}
+        onClick={() => void inspect(entry.id)}
+      >
+        <FolderSearch size={14} aria-hidden="true" />
+        {openingId === entry.id ? "Opening…" : "Inspect Full Report"}
+      </button>
+    );
+  }
+
   return (
-    <div className="panel">
+    <section className="panel compare-panel">
       <div className="panel-header">
         <h2 className="panel-title">
-          <GitCompare size={16} /> Ranked Shop Phone Comparison ({entries.length})
+          <GitCompare size={17} aria-hidden="true" />
+          {mode === "usb" ? "USB shortlist" : "Demo shortlist"} ({candidates.length})
         </h2>
         <div className="toolbar-controls">
           {mode === "demo" && onLoadDemoShortlist && (
             <button
               type="button"
-              className="btn btn-primary btn-sm"
-              disabled={loadingShortlist}
+              className="btn btn-sm"
+              disabled={busy}
               onClick={() => void onLoadDemoShortlist()}
             >
-              <ListPlus size={13} />{" "}
+              <ListPlus size={14} aria-hidden="true" />
               {loadingShortlist ? "Loading 5 Phones..." : "Load 5-Phone Demo Shortlist"}
             </button>
           )}
@@ -48,123 +96,156 @@ export function SessionCompareTab({
             <button
               type="button"
               className="btn btn-sm"
-              onClick={() => void onClearHistory()}
+              disabled={busy}
+              title="Clear all USB and Demo session entries"
+              onClick={() => void clear()}
             >
-              <Trash2 size={13} /> Clear Session History
+              <Trash2 size={14} aria-hidden="true" /> Clear Session History
             </button>
           )}
         </div>
       </div>
 
-      <div className="banner banner-info" style={{ marginBottom: 12 }}>
-        <div>
-          <strong>5-Phone Shop Counter Workflow:</strong> Plug Phone -&gt; Trust -&gt; Scan -&gt;
-          Unplug -&gt; Repeat for all candidates. Devices are ranked automatically from{" "}
-          <strong>#1 Best</strong> to <strong>Worst</strong>. Click{" "}
-          <strong>Inspect Full Report</strong> on the winner to review M1–M5 and physical checks in
-          depth.
-        </div>
-      </div>
-
-      {entries.length === 0 ? (
-        <p className="brand-sub">No devices recorded in this session yet.</p>
+      {!leader ? (
+        <p className="empty-state">
+          {mode === "usb"
+            ? "Connect and trust an iPhone, then select Scan to add it to the shortlist."
+            : "Scan a demo phone or load the five-phone demo shortlist."}
+        </p>
       ) : (
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Rank</th>
-                <th>Model · A-Number</th>
-                <th>Region &amp; Tier</th>
-                <th>Storage</th>
-                <th>Battery / Cycles / Disc</th>
-                <th>Panics</th>
-                <th>Key Red Flags</th>
-                <th>Score &amp; Verdict</th>
-                <th>Full Report</th>
-              </tr>
-            </thead>
-            <tbody>
-              {entries.map((entry, idx) => {
-                const rank = entry.rank ?? idx + 1;
-                const isWinner = rank === 1 && entry.verdict === "BUY";
-                const tierInfo = entry.region_tier ? TIER_META[entry.region_tier] : undefined;
-                const flags = entry.red_flags ?? [];
-                return (
-                  <tr
-                    key={entry.id}
-                    className={isWinner ? "table-row-top" : undefined}
-                  >
-                    <td className="tabular mono">
-                      <strong>#{rank}</strong>
-                    </td>
-                    <td>
-                      <strong>{entry.product_family}</strong>
-                      <div className="brand-sub mono">
-                        {entry.a_number || "N/A"} · …{entry.serial_suffix || "—"} ·{" "}
-                        {entry.source_mode.toUpperCase()}
-                      </div>
-                    </td>
-                    <td>
-                      <div className="mono">{entry.region_code || "N/A"}</div>
-                      {tierInfo && (
-                        <span className={`badge ${tierInfo.badge}`}>{tierInfo.label}</span>
-                      )}
-                    </td>
-                    <td className="tabular mono">
-                      {entry.storage_tier_gb ? `${entry.storage_tier_gb} GB` : "N/A"}
-                    </td>
-                    <td className="tabular mono">
-                      {entry.real_battery_pct != null
-                        ? `${entry.real_battery_pct.toFixed(1)}%`
-                        : "N/A"}{" "}
-                      · {entry.cycle_count ?? "—"}c · {entry.cell_disconnect_count ?? 0}d
-                    </td>
-                    <td className="tabular mono">{entry.panic_full_total}</td>
-                    <td>
-                      {flags.length === 0 ? (
-                        <span className="badge badge-PASS">Clean</span>
-                      ) : (
-                        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                          {flags.slice(0, 2).map((flag) => (
-                            <div key={flag} className="brand-sub">
-                              • {flag}
-                            </div>
-                          ))}
-                          {flags.length > 2 && (
-                            <div className="brand-sub">+{flags.length - 2} more</div>
-                          )}
+        <>
+          <div className={`compare-lead${hasWinner ? " compare-lead-buy" : ""}`}>
+            <div>
+              <div className="compare-lead-heading">
+                <h3>{hasWinner ? "#1 to inspect" : "No BUY candidate"}</h3>
+                <VerdictBadge verdict={leader.verdict} />
+              </div>
+              <p>
+                {hasWinner ? "" : "Highest-ranked: "}
+                <strong>{leader.product_family}</strong> · <span className="mono">{serialLabel(leader)}</span>
+              </p>
+              <p className="supporting">
+                {hasWinner
+                  ? "Open the report and review the remaining checklist before purchase."
+                  : "Review the findings before shortlisting this phone."}
+              </p>
+            </div>
+            <dl className="compare-lead-metrics">
+              <div>
+                <dt>Buyer score</dt>
+                <dd>{leader.score}/100</dd>
+                {runnerUp && (
+                  <dd className="supporting">
+                    {leader.score > runnerUp.score ? "+" : leader.score < runnerUp.score ? "−" : ""}
+                    {Math.abs(leader.score - runnerUp.score)} pts vs #2
+                  </dd>
+                )}
+              </div>
+              <div>
+                <dt>BMS estimate</dt>
+                <dd>{formatBatteryPercent(leader.real_battery_pct)}</dd>
+              </div>
+              <div>
+                <dt>Panics found</dt>
+                <dd>{leader.panic_full_total}</dd>
+              </div>
+            </dl>
+            {reportButton(leader, hasWinner)}
+          </div>
+
+          <p className="compare-scroll-hint supporting">Scroll the comparison sideways for battery and report details.</p>
+          <div className="table-wrap compare-table-wrap" tabIndex={0} aria-label="Ranked phone comparison">
+            <table className="data-table compare-table">
+              <thead>
+                <tr>
+                  <th scope="col">Rank &amp; phone</th>
+                  <th scope="col">Verdict &amp; flags</th>
+                  <th scope="col">Region &amp; storage</th>
+                  <th scope="col" className="numeric-cell">BMS estimate</th>
+                  <th scope="col" className="numeric-cell">Panics</th>
+                  <th scope="col">Report</th>
+                </tr>
+              </thead>
+              <tbody>
+                {candidates.map((entry, index) => {
+                  const isLeader = index === 0;
+                  const tier = entry.region_tier ? TIER_META[entry.region_tier] : undefined;
+                  const flags = entry.red_flags ?? [];
+                  const healthDelta =
+                    entry.real_battery_pct != null && leader.real_battery_pct != null
+                      ? entry.real_battery_pct - leader.real_battery_pct
+                      : null;
+                  const panicDelta = entry.panic_full_total - leader.panic_full_total;
+
+                  return (
+                    <tr key={entry.id} className={isLeader ? "compare-leader-row" : undefined}>
+                      <th scope="row">
+                        <div className="compare-phone">
+                          <span className="rank-label tabular">#{index + 1}</span>
+                          <div>
+                            <strong>{entry.product_family}</strong>
+                            <div className="supporting mono">{serialLabel(entry)}</div>
+                          </div>
                         </div>
-                      )}
-                    </td>
-                    <td>
-                      <div className="toolbar-controls" style={{ gap: 6 }}>
-                        <span className="tabular mono" style={{ fontWeight: 700 }}>
-                          {entry.score}/100
-                        </span>
-                        <VerdictBadge verdict={entry.verdict} />
-                        {isWinner && entries.length >= 2 && (
-                          <span className="badge badge-PASS">#1 Recommended Pick</span>
+                      </th>
+                      <td>
+                        <div className="inline-metrics">
+                          <VerdictBadge verdict={entry.verdict} />
+                          <strong className="mono tabular">{entry.score}/100</strong>
+                          {entry.is_supervised && <span className="badge badge-HARD_STOP">Supervised</span>}
+                        </div>
+                        {flags.length > 0 ? (
+                          <div className="compare-flags">
+                            <p>{flags[0]}</p>
+                            {flags.length > 1 && (
+                              <details>
+                                <summary>+{flags.length - 1} more</summary>
+                                <ul>{flags.slice(1).map((flag) => <li key={flag}>{flag}</li>)}</ul>
+                              </details>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="supporting">No flags reported</div>
                         )}
-                      </div>
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        style={{ whiteSpace: "nowrap" }}
-                        onClick={() => void onLoadEntry(entry.id)}
-                      >
-                        <FolderSearch size={13} /> Inspect Full Report
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                      </td>
+                      <td>
+                        <div className="mono">{entry.a_number || "Unknown"} · {entry.region_code || "Unknown"}</div>
+                        <div className="inline-metrics">
+                          {tier && <span className={`badge ${tier.badge}`}>{tier.label}</span>}
+                          <span className="supporting tabular">
+                            {entry.storage_tier_gb == null ? "Storage unknown" : `${entry.storage_tier_gb} GB`}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="numeric-cell">
+                        <strong className="mono tabular">{formatBatteryPercent(entry.real_battery_pct)}</strong>
+                        {isLeader || healthDelta == null ? null : (
+                          <span className="table-delta mono">{formatBatteryGap(Number(healthDelta.toFixed(1)))} vs #1</span>
+                        )}
+                        <div className="supporting tabular">
+                          {entry.cycle_count == null ? "Cycles unknown" : `${entry.cycle_count} cycles`}
+                        </div>
+                        <div className={entry.cell_disconnect_count ? "compare-issue tabular" : "supporting tabular"}>
+                          {entry.cell_disconnect_count == null
+                            ? "Disconnects unknown"
+                            : `${entry.cell_disconnect_count} disconnects`}
+                        </div>
+                      </td>
+                      <td className="numeric-cell">
+                        <strong className="mono tabular">{entry.panic_full_total}</strong>
+                        {!isLeader && panicDelta !== 0 && (
+                          <span className="table-delta mono">{panicDelta > 0 ? "+" : ""}{panicDelta} vs #1</span>
+                        )}
+                      </td>
+                      <td>{reportButton(entry)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
-    </div>
+    </section>
   );
 }

@@ -143,6 +143,15 @@
 
 ---
 
+### Slice 12 — v1.4 Shop-Counter UX & Carryover Safety Hardening (`~30 min`)
+- **Goal:** Eliminate manual battery/receipt carryover across USB scans, isolate USB vs Demo shortlists, separate M3/M4 status, elevate battery discrepancy & charge-test visibility, and support `600×560` Windows snap layouts.
+- **Tasks:**
+  - [x] Apply reviewed shop-counter UX patch (`App.tsx`, `OverviewTab.tsx`, `BatteryTab.tsx`, `LiveTelemetryChart.tsx`, `SessionCompareTab.tsx`, `batteryEvidence.ts`, `styles.css`, `launcher.py`).
+  - [x] Run `ruff`, `pyright`, `pytest` (`105` passed), `tsc --noEmit`, `vite build`, and multi-viewport browser QA (`1280×800` + `640×600`) with zero console errors.
+  - [x] Rebuild `iPhoneInspector.exe`, verify `--demo --smoke-test` (`SMOKE_EXIT=0`) and live `--no-window` USB probe (`404`), clean `reports/`, and commit locally on `main`.
+
+---
+
 ## Candidate Project Skills (Earned Only)
 *Create `.agents/skills/<name>/SKILL.md` only after the pattern repeats twice:*
 - `add-panic-signature` — Adding/verifying new `.ips` panic fixtures and signature rules.

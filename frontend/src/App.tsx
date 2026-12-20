@@ -23,7 +23,6 @@ import {
   openSavedReport,
   runScan,
 } from "./api";
-import { VerdictBadge } from "./components/Badge";
 import { BatteryTab } from "./components/BatteryTab";
 import { ChecklistImportTab } from "./components/ChecklistImportTab";
 import { CreditsModal } from "./components/CreditsModal";
@@ -85,6 +84,8 @@ export function App() {
   const [settingsHealthInput, setSettingsHealthInput] = useState("94");
   const [documentedReplacement, setDocumentedReplacement] = useState(false);
   const [scan, setScan] = useState<ScanResponse | null>(null);
+  const [savedReport, setSavedReport] = useState(false);
+  const [reportLoading, setReportLoading] = useState(false);
   const [history, setHistory] = useState<SessionComparisonEntry[]>([]);
   const [shortlistLoading, setShortlistLoading] = useState(false);
   const [correlationFindings, setCorrelationFindings] = useState<Finding[]>([]);
@@ -123,6 +124,8 @@ export function App() {
       replacement: boolean;
       profile: TargetProfile;
       stix2Json?: string;
+      newUsbCandidate?: boolean;
+      udid?: string;
     }) => {
       setLoading(true);
       setError(null);
@@ -132,6 +135,7 @@ export function App() {
           : null;
         const result = await runScan({
           mode: opts.targetMode,
+          udid: opts.udid,
           scenario_id: opts.targetMode === "demo" ? opts.targetScenario : null,
           settings_health_pct:
             parsedHealth !== null && !Number.isNaN(parsedHealth)
@@ -142,11 +146,20 @@ export function App() {
           stix2_json: opts.stix2Json ?? null,
         });
         setScan(result);
+        setSavedReport(false);
+        if (opts.newUsbCandidate) {
+          setSettingsHealthInput("");
+          setDocumentedReplacement(false);
+          setActiveTab("overview");
+          window.scrollTo(0, 0);
+        }
         setCorrelationFindings([]);
         setLastExportedReport(null);
         await refreshHistory();
+        return true;
       } catch (err: unknown) {
         setError(err instanceof Error ? err.message : "Scan failed");
+        return false;
       } finally {
         setLoading(false);
       }
@@ -186,15 +199,20 @@ export function App() {
     };
   }, [executeScan]);
 
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [activeTab]);
+
   const handleScenarioChange = (nextScenario: string) => {
     setScenarioId(nextScenario);
     const defaultHealth = DEMO_DEFAULT_HEALTH[nextScenario] ?? "94";
     setSettingsHealthInput(defaultHealth);
+    setDocumentedReplacement(false);
     void executeScan({
       targetMode: "demo",
       targetScenario: nextScenario,
       healthPctText: defaultHealth,
-      replacement: documentedReplacement,
+      replacement: false,
       profile: targetProfile,
     });
   };
@@ -206,23 +224,27 @@ export function App() {
         ? ""
         : DEMO_DEFAULT_HEALTH[scenarioId] ?? "94";
     setSettingsHealthInput(nextHealth);
+    setDocumentedReplacement(false);
     void executeScan({
       targetMode: nextMode,
       targetScenario: scenarioId,
       healthPctText: nextHealth,
-      replacement: documentedReplacement,
+      replacement: false,
       profile: targetProfile,
+      newUsbCandidate: nextMode === "usb",
     });
   };
 
   const handleTargetProfileChange = (nextProfile: TargetProfile) => {
     setTargetProfile(nextProfile);
+    const usbUdid = scan?.snapshot.source_mode === "usb" ? scan.snapshot.identity.udid : undefined;
     void executeScan({
       targetMode: mode,
       targetScenario: scenarioId,
-      healthPctText: settingsHealthInput,
-      replacement: documentedReplacement,
+      healthPctText: mode === "usb" && !usbUdid ? "" : settingsHealthInput,
+      replacement: mode === "usb" && !usbUdid ? false : documentedReplacement,
       profile: nextProfile,
+      udid: mode === "usb" ? usbUdid : undefined,
     });
   };
 
@@ -230,16 +252,19 @@ export function App() {
     nextHealthPctText: string,
     nextReplacement: boolean,
   ) => {
-    setSettingsHealthInput(nextHealthPctText);
-    setDocumentedReplacement(nextReplacement);
-    await executeScan({
+    const updated = await executeScan({
       targetMode: mode,
       targetScenario: scenarioId,
       healthPctText: nextHealthPctText,
       replacement: nextReplacement,
       profile: targetProfile,
+      udid: mode === "usb" ? scan?.snapshot.identity.udid : undefined,
     });
-    notify("Battery comparison re-evaluated");
+    if (updated) {
+      setSettingsHealthInput(nextHealthPctText);
+      setDocumentedReplacement(nextReplacement);
+      notify("Battery comparison re-evaluated");
+    }
   };
 
   const handleConfirmANumber = async (aNumber: string) => {
@@ -259,16 +284,22 @@ export function App() {
   };
 
   const handleLoadHistoryEntry = async (entryId: string) => {
+    setReportLoading(true);
     setError(null);
     try {
       const loaded = await loadHistoryEntry(entryId);
       setScan(loaded);
+      setSavedReport(true);
       if (loaded.snapshot.source_mode === "demo" && loaded.snapshot.scenario_id) {
         setScenarioId(loaded.snapshot.scenario_id);
       }
-      if (loaded.battery?.settings_health_pct != null) {
-        setSettingsHealthInput(String(loaded.battery.settings_health_pct));
-      }
+      const settings = loaded.battery;
+      setSettingsHealthInput(
+        settings?.settings_health_source !== "analytics" && settings?.settings_health_pct != null
+          ? String(settings.settings_health_pct)
+          : "",
+      );
+      setDocumentedReplacement(false);
       setCorrelationFindings([]);
       setLastExportedReport(null);
       setActiveTab("overview");
@@ -277,6 +308,8 @@ export function App() {
       );
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to load saved report");
+    } finally {
+      setReportLoading(false);
     }
   };
 
@@ -296,8 +329,10 @@ export function App() {
       }
       if (latestScan) {
         setScan(latestScan);
+        setSavedReport(false);
         setScenarioId("avoid_hk_a3294_256");
         setSettingsHealthInput(DEMO_DEFAULT_HEALTH.avoid_hk_a3294_256);
+        setDocumentedReplacement(false);
       }
       await refreshHistory();
       notify("Ranked 5 iPhone 16 Pro 256GB candidates");
@@ -429,15 +464,12 @@ export function App() {
     { id: "checklist", label: "M5 Checklist & Import", icon: <ClipboardCheck size={16} /> },
     {
       id: "compare",
-      label: `Compare (${history.length})`,
+      label: `Compare (${history.filter((entry) => entry.source_mode === mode).length})`,
       icon: <GitCompare size={16} />,
     },
   ];
 
-  const showSettingsPrompt =
-    mode === "usb" &&
-    !settingsHealthInput.trim() &&
-    scan?.battery?.settings_health_source !== "analytics";
+  const scanControlsBusy = loading || shortlistLoading || reportLoading;
 
   return (
     <div className="app-shell">
@@ -448,7 +480,6 @@ export function App() {
           </div>
           <div>
             <h1 className="brand-title">iPhone Inspector</h1>
-            <div className="brand-sub">Pre-Purchase Diagnostics</div>
           </div>
         </div>
 
@@ -458,6 +489,7 @@ export function App() {
               key={item.id}
               type="button"
               className={`nav-btn ${activeTab === item.id ? "active" : ""}`}
+              aria-current={activeTab === item.id ? "page" : undefined}
               onClick={() => setActiveTab(item.id)}
             >
               <span className="nav-btn-left">
@@ -507,23 +539,34 @@ export function App() {
             <div>
               <h2 className="device-title">
                 {scan
-                  ? `${scan.region.product_family} · ${scan.region.a_number || "N/A"} (${scan.region.region_code || "N/A"})`
+                  ? scan.region.product_family
                   : "Awaiting Device Scan"}
               </h2>
               <div className="device-meta mono">
-                <span>SN: {scan?.snapshot.identity.serial_number || "—"}</span>
-                <span>IMEI: {scan?.snapshot.identity.imei || "—"}</span>
-                <span>iOS {scan?.snapshot.identity.product_version || "—"}</span>
+                {scan && (
+                  <>
+                    <span>SN: {scan.snapshot.identity.serial_number || "Unknown"}</span>
+                    <span>iOS {scan.snapshot.identity.product_version || "Unknown"}</span>
+                  </>
+                )}
               </div>
             </div>
-            {scan && <VerdictBadge verdict={scan.buyer_score.verdict} />}
+            {scan && (
+              <span className="badge badge-PENDING">
+                {loading || scan.snapshot.source_mode !== mode
+                  ? "Previous scan"
+                  : savedReport ? "Saved report" : "Scan result"}
+                {" · "}{scan.snapshot.source_mode.toUpperCase()}
+              </span>
+            )}
           </div>
 
-          <div className="toolbar-controls">
+          <div className="toolbar-controls topbar-controls">
             <select
               aria-label="Target Phone Profile"
               className="select-input"
               value={targetProfile}
+              disabled={scanControlsBusy}
               onChange={(e) => handleTargetProfileChange(e.target.value as TargetProfile)}
               title="Enforce model & 256GB storage checks for your target purchase"
             >
@@ -535,6 +578,8 @@ export function App() {
               <button
                 type="button"
                 className={mode === "demo" ? "active" : ""}
+                aria-pressed={mode === "demo"}
+                disabled={scanControlsBusy}
                 onClick={() => handleModeChange("demo")}
               >
                 Demo
@@ -542,6 +587,8 @@ export function App() {
               <button
                 type="button"
                 className={mode === "usb" ? "active" : ""}
+                aria-pressed={mode === "usb"}
+                disabled={scanControlsBusy}
                 onClick={() => handleModeChange("usb")}
                 title={
                   usbAvailable
@@ -558,6 +605,7 @@ export function App() {
                 aria-label="Demo Scenario"
                 className="select-input"
                 value={scenarioId}
+                disabled={scanControlsBusy}
                 onChange={(e) => handleScenarioChange(e.target.value)}
               >
                 {scenarios.map((s) => (
@@ -570,15 +618,16 @@ export function App() {
 
             <button
               type="button"
-              className="btn btn-primary btn-sm"
-              disabled={loading}
+              className="btn btn-primary btn-sm scan-button"
+              disabled={scanControlsBusy}
               onClick={() =>
                 void executeScan({
                   targetMode: mode,
                   targetScenario: scenarioId,
-                  healthPctText: settingsHealthInput,
-                  replacement: documentedReplacement,
+                  healthPctText: mode === "usb" ? "" : settingsHealthInput,
+                  replacement: mode === "usb" ? false : documentedReplacement,
                   profile: targetProfile,
+                  newUsbCandidate: mode === "usb",
                 })
               }
             >
@@ -588,26 +637,6 @@ export function App() {
         </header>
 
         <main className="content-area">
-          {showSettingsPrompt && (
-            <div className="banner banner-info">
-              <div>
-                <strong>Settings Battery Health % not entered:</strong> Open{" "}
-                <span className="mono">
-                  Settings -&gt; Battery -&gt; Battery Health &amp; Charging
-                </span>{" "}
-                on the iPhone and enter the displayed percentage in{" "}
-                <strong>M2 Battery &amp; Wh Lab</strong> to cross-check raw AppleSmartBattery capacity.
-              </div>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => setActiveTab("battery")}
-              >
-                Enter in M2 Battery
-              </button>
-            </div>
-          )}
-
           {error && (
             <div className="banner banner-error" role="alert">
               <div>
@@ -618,6 +647,7 @@ export function App() {
 
           {scan && activeTab === "overview" && (
             <OverviewTab
+              key={scan.snapshot.captured_at}
               scan={scan}
               onNavigateTab={setActiveTab}
               onExportReport={() => void handleExportReport()}
@@ -653,6 +683,7 @@ export function App() {
               presets={presets}
               whCheck={scan.wh_check}
               onWhCheckResult={handleWhResult}
+              liveAvailable={scan.snapshot.source_mode === mode && (!savedReport || mode === "demo") && !loading}
             />
           )}
 
@@ -676,6 +707,7 @@ export function App() {
                   replacement: documentedReplacement,
                   profile: targetProfile,
                   stix2Json,
+                  udid: mode === "usb" ? scan.snapshot.identity.udid : undefined,
                 })
               }
             />

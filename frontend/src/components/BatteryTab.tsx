@@ -10,6 +10,7 @@ import type {
   WhCheckResult,
 } from "../types";
 import { SeverityBadge } from "./Badge";
+import { batteryClaimLabel, formatBatteryGap, formatBatteryPercent } from "./batteryEvidence";
 import { LiveTelemetryChart } from "./LiveTelemetryChart";
 
 interface Props {
@@ -31,6 +32,10 @@ interface Props {
 
 const DEVICE_CUSTOM_PRESET = "__device__";
 
+interface BatteryViewProps extends Props {
+  liveAvailable?: boolean;
+}
+
 export function BatteryTab({
   mode,
   scenarioId,
@@ -46,7 +51,8 @@ export function BatteryTab({
   presets,
   whCheck,
   onWhCheckResult,
-}: Props) {
+  liveAvailable = true,
+}: BatteryViewProps) {
   const deviceDesignMah = battery?.design_capacity_mah ?? rawBattery?.design_capacity_mah ?? null;
   const resolveInitialPreset = (): string => {
     if (presets[productType]) {
@@ -139,21 +145,68 @@ export function BatteryTab({
   const lifeMaxV = battery?.lifetime_max_voltage_mv ?? rawBattery?.lifetime_max_voltage_mv ?? null;
   const adapterW = battery?.adapter_watts ?? rawBattery?.adapter_watts ?? null;
   const gasGauge = battery?.gas_gauge_firmware ?? rawBattery?.gas_gauge_firmware ?? "";
+  const logCount = analyticsBattery?.log_count ?? 0;
+  const latestAnalytics = analyticsBattery?.latest;
+  const batteryWarnings = battery?.findings.filter(
+    ({ severity }) => severity === "HARD_STOP" || severity === "AVOID" || severity === "CAUTION",
+  ) ?? [];
 
   return (
     <>
-      <div className="panel">
+      <section className="panel battery-brief">
         <div className="panel-header">
           <h2 className="panel-title">
-            <BatteryCharging size={16} /> M2 Deep Battery &amp; BMS Forensics
+            <BatteryCharging size={16} aria-hidden="true" /> M2 Battery Evidence
           </h2>
           {battery && <SeverityBadge severity={battery.overall_severity} />}
         </div>
 
+        <dl className="battery-evidence-grid">
+          <div>
+            <dt>BMS health estimate</dt>
+            <dd className="readout mono tabular">{formatBatteryPercent(battery?.effective_real_health_pct)}</dd>
+            <dd className="supporting">{battery?.cycle_count == null ? "Cycles unknown" : `${battery.cycle_count} cycles`}</dd>
+          </div>
+          <div>
+            <dt>{batteryClaimLabel(battery)}</dt>
+            <dd className="readout mono tabular">{formatBatteryPercent(battery?.settings_health_pct)}</dd>
+            <dd className="supporting">
+              {battery?.settings_health_source === "analytics" ? "From the latest available log" : "Maximum Capacity entered in this app"}
+            </dd>
+          </div>
+          <div>
+            <dt>Claim minus BMS</dt>
+            <dd className="readout mono tabular">{formatBatteryGap(battery?.settings_gap_pct)}</dd>
+            <dd className="supporting">
+              {disconnectCount == null ? "Disconnects unknown" : `${disconnectCount} disconnects`}
+            </dd>
+          </div>
+          <div>
+            <dt><a className="text-action" href="#battery-analytics">Analytics history</a></dt>
+            <dd className="readout mono tabular">{logCount ? `${logCount} ${logCount === 1 ? "log" : "logs"}` : "No logs"}</dd>
+            <dd className="supporting">
+              {latestAnalytics
+                ? `${latestAnalytics.log_date ?? "Date unknown"} · ${formatBatteryPercent(latestAnalytics.max_capacity_pct)}`
+                : "No cross-check available"}
+            </dd>
+            {analyticsBattery && <dd><SeverityBadge severity={analyticsBattery.overall_severity} /></dd>}
+          </div>
+        </dl>
+
+        {batteryWarnings.length > 0 && (
+          <ul className="battery-warning-list">
+            {batteryWarnings.map((finding, index) => (
+              <li key={`${finding.code}-${index}`}>
+                <SeverityBadge severity={finding.severity} />
+                <span>{finding.title}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+
         <form
           onSubmit={(e) => void handleApplyContext(e)}
-          className="action-strip"
-          style={{ marginBottom: 14, background: "var(--surface-alt)" }}
+          className="battery-context"
         >
           <div className="action-strip-group">
             <label
@@ -161,7 +214,7 @@ export function BatteryTab({
               style={{ gap: 6 }}
               title="Enter the Maximum Capacity % shown in iPhone Settings -> Battery -> Battery Health & Charging"
             >
-              <span>iOS Settings Battery Health %:</span>
+              <span>iOS Settings Battery Health %</span>
               <input
                 type="number"
                 min="1"
@@ -169,12 +222,11 @@ export function BatteryTab({
                 placeholder={
                   battery?.settings_health_source === "analytics" &&
                   battery.settings_health_pct != null
-                    ? `${battery.settings_health_pct} (Analytics)`
+                    ? String(battery.settings_health_pct)
                     : "e.g. 94"
                 }
                 aria-label="Settings Battery Health Percent"
-                className="text-input tabular"
-                style={{ width: 120 }}
+                className="text-input tabular battery-settings-input"
                 value={localSettingsHealth}
                 onChange={(e) => setLocalSettingsHealth(e.target.value)}
               />
@@ -188,107 +240,130 @@ export function BatteryTab({
               />
               <span>Verified Apple Battery Receipt</span>
             </label>
-
-            {battery?.settings_health_source === "analytics" && (
-              <span className="badge badge-INFO">Auto-filled from Analytics</span>
-            )}
           </div>
 
           <button type="submit" className="btn btn-primary btn-sm" disabled={applyingContext}>
             <RefreshCw size={13} /> {applyingContext ? "Updating..." : "Apply & Re-Scan"}
           </button>
         </form>
+        {mode === "usb" && !settingsHealthInput.trim() && (
+          <p className="supporting battery-context-help">
+            On this iPhone, open Settings → Battery → Battery Health and enter Maximum Capacity.
+          </p>
+        )}
+      </section>
 
+      {liveAvailable ? (
+        <LiveTelemetryChart
+          mode={mode}
+          scenarioId={scenarioId}
+          udid={udid}
+          designCapacityMah={deviceDesignMah}
+        />
+      ) : (
+        <section className="panel">
+          <h3 className="panel-title">Timed USB Charge Test <span className="badge badge-PENDING">Unavailable</span></h3>
+          <p className="supporting">Scan this phone over USB to start a live test.</p>
+        </section>
+      )}
+
+      <section className="panel battery-forensics">
+        <div className="panel-header">
+          <h3 className="panel-title">BMS Findings &amp; Lifetime Data</h3>
+        </div>
         {battery ? (
           <>
-            <div className="kv-grid">
-              <div className="kv-row">
-                <span className="kv-label">Design Capacity</span>
-                <span className="kv-value tabular mono">
-                  {battery.design_capacity_mah ?? "N/A"} mAh
-                </span>
+            <details className="inline-disclosure">
+              <summary>Battery register readings</summary>
+              <div className="kv-grid">
+                <div className="kv-row">
+                  <span className="kv-label">Design Capacity</span>
+                  <span className="kv-value tabular mono">
+                    {battery.design_capacity_mah ?? "N/A"} mAh
+                  </span>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-label">Nominal / Raw Max</span>
+                  <span className="kv-value tabular mono">
+                    {battery.nominal_charge_capacity_mah ?? "N/A"} /{" "}
+                    {battery.apple_raw_max_capacity_mah ?? "N/A"} mAh
+                  </span>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-label">Nominal vs Raw Health</span>
+                  <span className="kv-value tabular mono">
+                    {battery.nominal_ratio_pct ?? "N/A"}% / {battery.raw_ratio_pct ?? "N/A"}%
+                  </span>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-label">Effective Real Health</span>
+                  <span className="kv-value tabular mono">
+                    {battery.effective_real_health_pct ?? "N/A"}%
+                  </span>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-label">
+                    {battery.settings_health_source === "analytics"
+                      ? "Analytics Health / Gap"
+                      : "Settings Claim / Gap"}
+                  </span>
+                  <span className="kv-value tabular mono">
+                    {battery.settings_health_pct != null
+                      ? `${battery.settings_health_pct}%`
+                      : "N/A"}{" "}
+                    (
+                    {battery.settings_gap_pct != null
+                      ? `${battery.settings_gap_pct >= 0 ? "+" : ""}${battery.settings_gap_pct} pp`
+                      : "Enter Settings %"}
+                    )
+                  </span>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-label">Cycle Count &amp; Mfg Date</span>
+                  <span className="kv-value tabular mono">
+                    {battery.cycle_count ?? "N/A"} cycles · {battery.manufacture_date ?? "N/A"}
+                  </span>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-label">Battery Serial</span>
+                  <span className="kv-value mono">{rawBattery?.serial || "N/A"}</span>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-label">Cell Disconnects</span>
+                  <span className="kv-value tabular mono">
+                    {disconnectCount != null ? disconnectCount : "N/A"}
+                  </span>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-label">Total Operating Time</span>
+                  <span className="kv-value tabular mono">
+                    {opHours != null ? `${Math.round(opHours)} h (~${opDays} d)` : "N/A"}
+                  </span>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-label">Lifetime Temp Range</span>
+                  <span className="kv-value tabular mono">
+                    {lifeMinT != null && lifeMaxT != null
+                      ? `${lifeMinT.toFixed(1)} to ${lifeMaxT.toFixed(1)} °C`
+                      : "N/A"}
+                  </span>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-label">Lifetime Pack Voltage</span>
+                  <span className="kv-value tabular mono">
+                    {lifeMinV != null && lifeMaxV != null
+                      ? `${lifeMinV} – ${lifeMaxV} mV`
+                      : "N/A"}
+                  </span>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-label">Charger Watts &amp; Gauge FW</span>
+                  <span className="kv-value mono">
+                    {adapterW != null ? `${adapterW} W` : "—"} · {gasGauge || "N/A"}
+                  </span>
+                </div>
               </div>
-              <div className="kv-row">
-                <span className="kv-label">Nominal / Raw Max</span>
-                <span className="kv-value tabular mono">
-                  {battery.nominal_charge_capacity_mah ?? "N/A"} /{" "}
-                  {battery.apple_raw_max_capacity_mah ?? "N/A"} mAh
-                </span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-label">Nominal vs Raw Health</span>
-                <span className="kv-value tabular mono">
-                  {battery.nominal_ratio_pct ?? "N/A"}% / {battery.raw_ratio_pct ?? "N/A"}%
-                </span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-label">Effective Real Health</span>
-                <span className="kv-value tabular mono">
-                  {battery.effective_real_health_pct ?? "N/A"}%
-                </span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-label">
-                  {battery.settings_health_source === "analytics"
-                    ? "Analytics Health / Gap"
-                    : "Settings Claim / Gap"}
-                </span>
-                <span className="kv-value tabular mono">
-                  {battery.settings_health_pct != null
-                    ? `${battery.settings_health_pct}%`
-                    : "N/A"}{" "}
-                  (
-                  {battery.settings_gap_pct != null
-                    ? `${battery.settings_gap_pct >= 0 ? "+" : ""}${battery.settings_gap_pct} pp`
-                    : "Enter Settings %"}
-                  )
-                </span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-label">Cycle Count &amp; Mfg Date</span>
-                <span className="kv-value tabular mono">
-                  {battery.cycle_count ?? "N/A"} cycles · {battery.manufacture_date ?? "N/A"}
-                </span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-label">Battery Serial</span>
-                <span className="kv-value mono">{rawBattery?.serial || "N/A"}</span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-label">Cell Disconnects</span>
-                <span className="kv-value tabular mono">
-                  {disconnectCount != null ? disconnectCount : "N/A"}
-                </span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-label">Total Operating Time</span>
-                <span className="kv-value tabular mono">
-                  {opHours != null ? `${Math.round(opHours)} h (~${opDays} d)` : "N/A"}
-                </span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-label">Lifetime Temp Range</span>
-                <span className="kv-value tabular mono">
-                  {lifeMinT != null && lifeMaxT != null
-                    ? `${lifeMinT.toFixed(1)} to ${lifeMaxT.toFixed(1)} °C`
-                    : "N/A"}
-                </span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-label">Lifetime Pack Voltage</span>
-                <span className="kv-value tabular mono">
-                  {lifeMinV != null && lifeMaxV != null
-                    ? `${lifeMinV} – ${lifeMaxV} mV`
-                    : "N/A"}
-                </span>
-              </div>
-              <div className="kv-row">
-                <span className="kv-label">Charger Watts &amp; Gauge FW</span>
-                <span className="kv-value mono">
-                  {adapterW != null ? `${adapterW} W` : "—"} · {gasGauge || "N/A"}
-                </span>
-              </div>
-            </div>
+            </details>
 
             <div className="table-wrap" style={{ marginTop: 14 }}>
               <table className="data-table">
@@ -319,13 +394,12 @@ export function BatteryTab({
         ) : (
           <p>No raw battery telemetry returned by provider.</p>
         )}
-      </div>
+      </section>
 
-      <div className="panel">
+      <section className="panel" id="battery-analytics">
         <div className="panel-header">
           <h3 className="panel-title">
-            <Activity size={16} /> Analytics Battery Cross-Check ({analyticsBattery?.log_count ?? 0}{" "}
-            log(s))
+            <Activity size={16} aria-hidden="true" /> Analytics Battery History ({logCount})
           </h3>
           {analyticsBattery && <SeverityBadge severity={analyticsBattery.overall_severity} />}
         </div>
@@ -339,7 +413,7 @@ export function BatteryTab({
           </div>
         ) : (
           <>
-            <div className="table-wrap" style={{ marginBottom: 12 }}>
+            <div className="table-wrap analytics-table-wrap" tabIndex={0} aria-label="Daily battery analytics">
               <table className="data-table">
                 <thead>
                   <tr>
@@ -352,7 +426,7 @@ export function BatteryTab({
                   </tr>
                 </thead>
                 <tbody>
-                  {analyticsBattery.history.map((snap) => (
+                  {[...analyticsBattery.history].reverse().map((snap) => (
                     <tr key={snap.filename}>
                       <td className="mono">
                         <strong>{snap.log_date ?? "—"}</strong>
@@ -408,14 +482,7 @@ export function BatteryTab({
             </div>
           </>
         )}
-      </div>
-
-      <LiveTelemetryChart
-        mode={mode}
-        scenarioId={scenarioId}
-        udid={udid}
-        designCapacityMah={deviceDesignMah}
-      />
+      </section>
 
       <details className="disclosure-panel">
         <summary className="disclosure-summary">
@@ -527,7 +594,7 @@ export function BatteryTab({
                   </span>
                 </div>
                 <div className="kv-row">
-                  <span className="kv-label">Estimated True Health</span>
+                  <span className="kv-label">Meter-based Health Estimate</span>
                   <span className="kv-value tabular mono">
                     {whCheck.estimated_health_mid_pct != null
                       ? `~${whCheck.estimated_health_mid_pct.toFixed(1)}% (${whCheck.estimated_health_min_pct}–${whCheck.estimated_health_max_pct}%)`
