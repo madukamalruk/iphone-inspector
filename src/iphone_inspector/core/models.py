@@ -1,0 +1,158 @@
+"""Core Pydantic v2 schemas for read-only iPhone inspection."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from datetime import date, datetime
+from enum import StrEnum
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+
+class Severity(StrEnum):
+    """Diagnostic severity levels ordered from lowest to highest risk."""
+
+    PASS = "PASS"
+    INFO = "INFO"
+    CAUTION = "CAUTION"
+    AVOID = "AVOID"
+    HARD_STOP = "HARD_STOP"
+
+
+SEVERITY_RANK: dict[Severity, int] = {
+    Severity.PASS: 0,
+    Severity.INFO: 1,
+    Severity.CAUTION: 2,
+    Severity.AVOID: 3,
+    Severity.HARD_STOP: 4,
+}
+
+
+def worst_severity(severities: Iterable[Severity]) -> Severity:
+    """Return the highest-risk severity across an iterable (defaults to PASS)."""
+    items = list(severities)
+    if not items:
+        return Severity.PASS
+    return max(items, key=lambda severity: SEVERITY_RANK[severity])
+
+
+class Finding(BaseModel):
+    """Structured diagnostic finding emitted by an inspection analyzer."""
+
+    code: str
+    module: str
+    severity: Severity
+    title: str
+    detail: str
+    evidence: dict[str, Any] = Field(default_factory=dict)
+
+
+class DeviceIdentity(BaseModel):
+    """Read-only hardware and lockdown identity properties of a target iPhone."""
+
+    udid: str
+    device_name: str = ""
+    product_type: str = ""
+    marketing_name: str = ""
+    model_number: str = ""
+    regulatory_model_number: str = ""
+    region_info: str = ""
+    serial_number: str = ""
+    imei: str = ""
+    imei2: str = ""
+    total_disk_capacity_bytes: int | None = None
+    device_color: str = ""
+    product_version: str = ""
+    build_version: str = ""
+    activation_state: str = ""
+    is_supervised: bool = False
+    wifi_address: str = ""
+    bluetooth_address: str = ""
+    sim_status: str = ""
+    carrier_lock_hint: str = ""
+    first_use_date: date | None = None
+
+
+class RawBatteryTelemetry(BaseModel):
+    """Raw AppleSmartBattery / IOPMPowerSource telemetry snapshot."""
+
+    design_capacity_mah: int | None = None
+    nominal_charge_capacity_mah: int | None = None
+    apple_raw_max_capacity_mah: int | None = None
+    apple_raw_current_capacity_mah: int | None = None
+    cycle_count: int | None = None
+    voltage_mv: int | None = None
+    instant_amperage_ma: int | None = None
+    temperature_c: float | None = None
+    state_of_charge_pct: int | None = None
+    is_charging: bool | None = None
+    external_connected: bool | None = None
+    serial: str = ""
+    manufacture_date: date | None = None
+    raw_source: dict[str, Any] = Field(default_factory=dict)
+    captured_at: datetime
+
+
+class RawCrashLog(BaseModel):
+    """Pulled or imported iOS crash/panic report artifact."""
+
+    filename: str
+    content: str
+    timestamp: datetime | None = None
+    source: Literal["usb", "mock", "import"] = "usb"
+
+
+class ConfigurationProfile(BaseModel):
+    """Read-only summary of an installed iOS configuration profile."""
+
+    identifier: str
+    display_name: str = ""
+    organization: str = ""
+    description: str = ""
+    payload_types: list[str] = Field(default_factory=list)
+    is_mdm: bool = False
+    is_managed: bool = False
+    has_root_ca: bool = False
+    has_vpn_or_dns: bool = False
+    raw_payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class RegionAssessment(BaseModel):
+    """Module 1 evaluation of A-number, regional suffix, supervision, and cross-checks."""
+
+    overall_severity: Severity
+    product_family: str
+    a_number: str
+    a_number_region: str
+    sim_hardware: str
+    region_code: str
+    region_name: str
+    is_supervised: bool
+    findings: list[Finding] = Field(default_factory=list)
+    check_coverage_url: str
+    trcsl_sms_number: str
+    trcsl_sms_text: str
+    cross_check_prompts: list[str] = Field(default_factory=list)
+
+
+class MockScenarioInfo(BaseModel):
+    """Descriptor for a built-in offline demonstration scenario."""
+
+    id: str
+    label: str
+    summary: str
+    expected_verdict: str
+
+
+class DeviceSnapshot(BaseModel):
+    """Complete read-only device snapshot gathered from USB, demo mock, or imports."""
+
+    source_mode: Literal["usb", "demo", "import"]
+    scenario_id: str | None = None
+    captured_at: datetime
+    identity: DeviceIdentity
+    battery: RawBatteryTelemetry | None = None
+    crash_logs: list[RawCrashLog] = Field(default_factory=list)
+    profiles: list[ConfigurationProfile] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)

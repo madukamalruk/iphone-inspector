@@ -1,0 +1,223 @@
+import inspect
+from datetime import date
+
+import pytest
+
+from iphone_inspector.analyzers.region import (
+    build_trcsl_sms,
+    evaluate_region_and_identity,
+    extract_region_code,
+)
+from iphone_inspector.core.mock_provider import MockDeviceProvider
+from iphone_inspector.core.models import DeviceIdentity, Severity
+from iphone_inspector.core.provider import (
+    ReadOnlyDeviceProvider,
+    assert_read_only_provider,
+)
+
+
+def _make_identity(
+    *,
+    product_type: str = "iPhone17,1",
+    marketing_name: str = "iPhone 16 Pro",
+    model_number: str = "MYNL3X/A",
+    regulatory_model_number: str = "A3293",
+    region_info: str = "X/A",
+    imei: str = "350000000000019",
+    is_supervised: bool = False,
+    carrier_lock_hint: str = "Unlocked / No Carrier Restriction Flag",
+    activation_state: str = "Activated",
+) -> DeviceIdentity:
+    return DeviceIdentity(
+        udid="00008140-0000000000000001",
+        device_name="Test iPhone",
+        product_type=product_type,
+        marketing_name=marketing_name,
+        model_number=model_number,
+        regulatory_model_number=regulatory_model_number,
+        region_info=region_info,
+        serial_number="MOCKAU16PRO01",
+        imei=imei,
+        imei2="350000000000027",
+        total_disk_capacity_bytes=256 * 1024**3,
+        device_color="Desert Titanium",
+        product_version="18.3.1",
+        build_version="22D72",
+        activation_state=activation_state,
+        is_supervised=is_supervised,
+        wifi_address="02:00:00:00:00:01",
+        bluetooth_address="02:00:00:00:00:02",
+        sim_status="kCTSIMSupportSIMStatusReady",
+        carrier_lock_hint=carrier_lock_hint,
+        first_use_date=date(2024, 11, 15),
+    )
+
+
+def test_read_only_provider_invariant() -> None:
+    assert_read_only_provider(ReadOnlyDeviceProvider)
+    assert_read_only_provider(MockDeviceProvider)
+    provider = MockDeviceProvider()
+    assert isinstance(provider, ReadOnlyDeviceProvider)
+    sig = inspect.signature(provider.pull_crash_logs)
+    assert "erase" not in sig.parameters
+
+
+async def test_mock_provider_scenarios() -> None:
+    provider = MockDeviceProvider()
+    scenarios = provider.list_scenarios()
+    scenario_ids = [item.id for item in scenarios]
+    assert scenario_ids == [
+        "clean_au_a3293",
+        "boosted_battery_panic",
+        "cut_sim_us_a3083_scam",
+    ]
+
+    clean_snapshot = await provider.collect_snapshot("clean_au_a3293")
+    clean_region = evaluate_region_and_identity(clean_snapshot.identity)
+    assert clean_region.overall_severity == Severity.PASS
+    assert clean_snapshot.battery is not None
+    assert len(clean_snapshot.crash_logs) == 0
+    assert len(clean_snapshot.profiles) == 0
+
+    boosted_snapshot = await provider.collect_snapshot("boosted_battery_panic")
+    boosted_region = evaluate_region_and_identity(boosted_snapshot.identity)
+    assert boosted_region.overall_severity == Severity.PASS
+    assert boosted_snapshot.battery is not None
+    assert boosted_snapshot.battery.cycle_count is not None
+    assert boosted_snapshot.battery.cycle_count >= 400
+    assert len(boosted_snapshot.crash_logs) == 2
+
+    scam_snapshot = await provider.collect_snapshot("cut_sim_us_a3083_scam")
+    scam_region = evaluate_region_and_identity(scam_snapshot.identity)
+    assert scam_region.overall_severity == Severity.HARD_STOP
+    finding_codes = {f.code for f in scam_region.findings}
+    assert "MDM_SUPERVISED" in finding_codes
+    assert any(f.severity == Severity.AVOID for f in scam_region.findings)
+    assert len(scam_snapshot.profiles) >= 1
+    assert any(p.is_mdm for p in scam_snapshot.profiles)
+
+    with pytest.raises(KeyError):
+        await provider.collect_snapshot("non_existent_scenario")
+
+
+@pytest.mark.parametrize(
+    ("a_number", "region_info", "model_number", "expected_severity"),
+    [
+        ("A3293", "X/A", "MYNL3X/A", Severity.PASS),
+        ("A3292", "C/A", "MYN93C/A", Severity.PASS),
+        ("A3294", "ZP/A", "MYNG3ZP/A", Severity.AVOID),
+        ("A3083", "LL/A", "MYN83LL/A", Severity.AVOID),
+    ],
+)
+def test_iphone_16_pro_a_numbers(
+    a_number: str,
+    region_info: str,
+    model_number: str,
+    expected_severity: Severity,
+) -> None:
+    identity = _make_identity(
+        product_type="iPhone17,1",
+        marketing_name="iPhone 16 Pro",
+        regulatory_model_number=a_number,
+        region_info=region_info,
+        model_number=model_number,
+    )
+    assessment = evaluate_region_and_identity(identity)
+    assert assessment.a_number == a_number
+    assert assessment.overall_severity == expected_severity
+
+
+@pytest.mark.parametrize(
+    ("a_number", "region_info", "model_number", "expected_severity"),
+    [
+        ("A3102", "X/A", "MTUV3X/A", Severity.PASS),
+        ("A3101", "C/A", "MTUX3C/A", Severity.PASS),
+        ("A3104", "CH/A", "MTUZ3CH/A", Severity.AVOID),
+        ("A2848", "LL/A", "MTUW3LL/A", Severity.AVOID),
+    ],
+)
+def test_iphone_15_pro_a_numbers(
+    a_number: str,
+    region_info: str,
+    model_number: str,
+    expected_severity: Severity,
+) -> None:
+    identity = _make_identity(
+        product_type="iPhone16,1",
+        marketing_name="iPhone 15 Pro",
+        regulatory_model_number=a_number,
+        region_info=region_info,
+        model_number=model_number,
+    )
+    assessment = evaluate_region_and_identity(identity)
+    assert assessment.a_number == a_number
+    assert assessment.overall_severity == expected_severity
+
+
+@pytest.mark.parametrize(
+    ("region_info", "a_number", "model_number", "expected_severity"),
+    [
+        ("LL/A", "A3293", "MYN83LL/A", Severity.AVOID),
+        ("CH/A", "A3293", "MYNG3CH/A", Severity.AVOID),
+        ("ZP/A", "A3294", "MYNG3ZP/A", Severity.AVOID),
+        ("ZP/A", "A3293", "MYNL3ZP/A", Severity.INFO),
+        ("ZP/A", "", "MYNG3ZP/A", Severity.CAUTION),
+        ("X/A", "A3293", "MYNL3X/A", Severity.PASS),
+        ("AE/A", "A3292", "MYN93AE/A", Severity.CAUTION),
+        ("AA/A", "A3292", "MYN93AA/A", Severity.CAUTION),
+        ("AH/A", "A3292", "MYN93AH/A", Severity.CAUTION),
+        ("AB/A", "A3292", "MYN93AB/A", Severity.CAUTION),
+        ("KH/A", "A3293", "MYNL3KH/A", Severity.INFO),
+        ("J/A", "A3292", "MYNN3J/A", Severity.INFO),
+    ],
+)
+def test_region_suffix_rules(
+    region_info: str,
+    a_number: str,
+    model_number: str,
+    expected_severity: Severity,
+) -> None:
+    identity = _make_identity(
+        regulatory_model_number=a_number,
+        region_info=region_info,
+        model_number=model_number,
+    )
+    assessment = evaluate_region_and_identity(identity)
+    assert assessment.region_code == region_info
+    assert assessment.overall_severity == expected_severity
+
+
+@pytest.mark.parametrize(
+    ("model_number", "expected_suffix"),
+    [
+        ("MYNL3X/A", "X/A"),
+        ("MYN83LL/A", "LL/A"),
+        ("MYNN3J/A", "J/A"),
+    ],
+)
+def test_extract_region_code_from_model_number(model_number: str, expected_suffix: str) -> None:
+    assert extract_region_code("", model_number) == expected_suffix
+
+
+def test_supervised_device_triggers_hard_stop() -> None:
+    identity = _make_identity(
+        regulatory_model_number="A3293",
+        region_info="X/A",
+        model_number="MYNL3X/A",
+        is_supervised=True,
+    )
+    assessment = evaluate_region_and_identity(identity)
+    assert assessment.overall_severity == Severity.HARD_STOP
+    assert any(f.code == "MDM_SUPERVISED" for f in assessment.findings)
+
+
+def test_cross_check_helpers() -> None:
+    identity = _make_identity(imei="350000000000019")
+    assessment = evaluate_region_and_identity(identity)
+    assert assessment.check_coverage_url == "https://checkcoverage.apple.com/"
+    assert assessment.trcsl_sms_number == "1909"
+    assert assessment.trcsl_sms_text == "IMEI 350000000000019"
+    assert build_trcsl_sms("350000000000019") == "IMEI 350000000000019"
+    assert build_trcsl_sms("35-000000-000001-9") == "IMEI 350000000000019"
+    assert build_trcsl_sms("12345") == ""
+    assert len(assessment.cross_check_prompts) >= 1

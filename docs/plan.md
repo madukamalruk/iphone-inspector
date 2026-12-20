@@ -20,10 +20,10 @@
 - **Goal:** Establish strict read-only device models/provider abstraction and deterministic region/A-number/MDM scam-guard evaluation.
 - **Files touched:** `src/iphone_inspector/core/models.py`, `src/iphone_inspector/core/provider.py`, `src/iphone_inspector/core/mock_provider.py`, `src/iphone_inspector/analyzers/region.py`, `tests/test_region.py`.
 - **Tasks:**
-  - [ ] Define Pydantic models for device identity, battery, panic logs, profiles, and findings (`PASS`, `INFO`, `CAUTION`, `AVOID`, `HARD_STOP`).
-  - [ ] Define `ReadOnlyDeviceProvider` protocol (zero write/delete/flash methods) and `MockDeviceProvider` with 3 presets (`Clean AU A3293`, `Boosted Battery + Panic`, `Cut-SIM US A3083 Scam`).
-  - [ ] Implement `analyzers/region.py` rules for `A3293`, `A3292`, `A3294`, `A3083` (`16 Pro`), `15 Pro` equivalents, `LL/A`, `CH/A`, `AE/A`/`AA/A`/`AH/A`/`AB/A`, `KH/A`, `J/A`, `IsSupervised`, plus `checkcoverage.apple.com` and TRCSL `1909` string helpers.
-  - [ ] Write unit tests covering all 4 A-numbers, region suffixes, and `IsSupervised=True`.
+  - [x] Define Pydantic models for device identity, battery, panic logs, profiles, and findings (`PASS`, `INFO`, `CAUTION`, `AVOID`, `HARD_STOP`).
+  - [x] Define `ReadOnlyDeviceProvider` protocol (zero write/delete/flash methods) and `MockDeviceProvider` with 3 presets (`Clean AU A3293`, `Boosted Battery + Panic`, `Cut-SIM US A3083 Scam`).
+  - [x] Implement `analyzers/region.py` rules for `A3293`, `A3292`, `A3294`, `A3083` (`16 Pro`), `15 Pro` equivalents, `LL/A`, `CH/A`, `AE/A`/`AA/A`/`AH/A`/`AB/A`, `KH/A`, `J/A`, `IsSupervised`, plus `checkcoverage.apple.com` and TRCSL `1909` string helpers.
+  - [x] Write unit tests covering all 4 A-numbers, region suffixes, and `IsSupervised=True`.
 - **Verification Check:** `pytest tests/test_region.py -v; pyright src tests; ruff check src tests`.
 
 ---

@@ -1,0 +1,371 @@
+"""Offline read-only mock device provider with realistic inspection scenarios."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from typing import Literal
+
+from iphone_inspector.core.models import (
+    ConfigurationProfile,
+    DeviceIdentity,
+    DeviceSnapshot,
+    MockScenarioInfo,
+    RawBatteryTelemetry,
+    RawCrashLog,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _MockScenario:
+    info: MockScenarioInfo
+    identity: DeviceIdentity
+    battery: RawBatteryTelemetry
+    crash_logs: tuple[RawCrashLog, ...]
+    profiles: tuple[ConfigurationProfile, ...]
+
+
+def _build_ips_content(
+    *,
+    incident_id: str,
+    timestamp_iso: str,
+    product: str,
+    os_version: str,
+    panic_string: str,
+) -> str:
+    header = {
+        "bug_type": "210",
+        "timestamp": timestamp_iso,
+        "incident_id": incident_id,
+        "os_version": f"iPhone OS {os_version}",
+        "name": "panic-full",
+    }
+    body = {
+        "product": product,
+        "build": os_version,
+        "panicString": panic_string,
+    }
+    return f"{json.dumps(header)}\n{json.dumps(body, indent=2)}\n"
+
+
+def _build_scenarios() -> dict[str, _MockScenario]:
+    now = datetime.now(UTC).replace(microsecond=0)
+    recent_1 = (now - timedelta(days=3)).isoformat()
+    recent_2 = (now - timedelta(days=11)).isoformat()
+    older_1 = (now - timedelta(days=6)).isoformat()
+
+    clean_au = _MockScenario(
+        info=MockScenarioInfo(
+            id="clean_au_a3293",
+            label="Clean AU A3293 (iPhone 16 Pro)",
+            summary=(
+                "Australian X/A A3293 unit with nano-SIM + eSIM, consistent 94% battery "
+                "health at 118 cycles, zero panic logs, and zero management profiles."
+            ),
+            expected_verdict="BUY",
+        ),
+        identity=DeviceIdentity(
+            udid="00008140-001A111100000001",
+            device_name="Mock Clean AU 16 Pro",
+            product_type="iPhone17,1",
+            marketing_name="iPhone 16 Pro",
+            model_number="MYNL3X/A",
+            regulatory_model_number="A3293",
+            region_info="X/A",
+            serial_number="MOCKAU16PRO01",
+            imei="350000000000019",
+            imei2="350000000000027",
+            total_disk_capacity_bytes=256 * 1024**3,
+            device_color="Desert Titanium",
+            product_version="18.3.1",
+            build_version="22D72",
+            activation_state="Activated",
+            is_supervised=False,
+            wifi_address="02:00:00:00:01:01",
+            bluetooth_address="02:00:00:00:01:02",
+            sim_status="kCTSIMSupportSIMStatusReady",
+            carrier_lock_hint="Unlocked / No Carrier Restriction Flag",
+            first_use_date=date(2024, 11, 15),
+        ),
+        battery=RawBatteryTelemetry(
+            design_capacity_mah=3582,
+            nominal_charge_capacity_mah=3367,
+            apple_raw_max_capacity_mah=3380,
+            apple_raw_current_capacity_mah=2163,
+            cycle_count=118,
+            voltage_mv=4180,
+            instant_amperage_ma=1450,
+            temperature_c=29.4,
+            state_of_charge_pct=64,
+            is_charging=True,
+            external_connected=True,
+            serial="F8Y44120001MOCKAU",
+            manufacture_date=date(2024, 10, 12),
+            raw_source={
+                "DesignCapacity": 3582,
+                "NominalChargeCapacity": 3367,
+                "AppleRawMaxCapacity": 3380,
+                "AppleRawCurrentCapacity": 2163,
+                "CycleCount": 118,
+                "Voltage": 4180,
+                "InstantAmperage": 1450,
+                "Temperature": 2940,
+            },
+            captured_at=now,
+        ),
+        crash_logs=(),
+        profiles=(),
+    )
+
+    boosted_panic = _MockScenario(
+        info=MockScenarioInfo(
+            id="boosted_battery_panic",
+            label="Boosted Battery + Panic (iPhone 16 Pro)",
+            summary=(
+                "SG ZA/A A3293 unit with heavily degraded raw battery (~78% real vs 99% "
+                "Settings claim), BMS manufacture date anomaly, and 2 recent kernel panics."
+            ),
+            expected_verdict="WALK_AWAY",
+        ),
+        identity=DeviceIdentity(
+            udid="00008140-001B222200000002",
+            device_name="Mock Boosted 16 Pro",
+            product_type="iPhone17,1",
+            marketing_name="iPhone 16 Pro",
+            model_number="MYNL3ZA/A",
+            regulatory_model_number="A3293",
+            region_info="ZA/A",
+            serial_number="MOCKSG16PRO02",
+            imei="350000000000035",
+            imei2="350000000000043",
+            total_disk_capacity_bytes=256 * 1024**3,
+            device_color="Black Titanium",
+            product_version="18.2.1",
+            build_version="22C161",
+            activation_state="Activated",
+            is_supervised=False,
+            wifi_address="02:00:00:00:02:01",
+            bluetooth_address="02:00:00:00:02:02",
+            sim_status="kCTSIMSupportSIMStatusReady",
+            carrier_lock_hint="Unlocked / No Carrier Restriction Flag",
+            first_use_date=date(2024, 10, 5),
+        ),
+        battery=RawBatteryTelemetry(
+            design_capacity_mah=3582,
+            nominal_charge_capacity_mah=2790,
+            apple_raw_max_capacity_mah=2810,
+            apple_raw_current_capacity_mah=1264,
+            cycle_count=540,
+            voltage_mv=3890,
+            instant_amperage_ma=620,
+            temperature_c=33.8,
+            state_of_charge_pct=45,
+            is_charging=True,
+            external_connected=True,
+            serial="F8Y45080002MOCKSG",
+            manufacture_date=date(2025, 2, 20),
+            raw_source={
+                "DesignCapacity": 3582,
+                "NominalChargeCapacity": 2790,
+                "AppleRawMaxCapacity": 2810,
+                "AppleRawCurrentCapacity": 1264,
+                "CycleCount": 540,
+                "Voltage": 3890,
+                "InstantAmperage": 620,
+                "Temperature": 3380,
+            },
+            captured_at=now,
+        ),
+        crash_logs=(
+            RawCrashLog(
+                filename="panic-full-mock-thermal-01.ips",
+                timestamp=now - timedelta(days=3),
+                source="mock",
+                content=_build_ips_content(
+                    incident_id="MOCK-INCIDENT-THERMAL-01",
+                    timestamp_iso=recent_1,
+                    product="iPhone17,1",
+                    os_version="18.2.1 (22C161)",
+                    panic_string=(
+                        "panic(cpu 0 caller 0xfffffff01a2b3c4d): userspace watchdog timeout: "
+                        "no successful checkins from thermalmonitord; Missing sensor(s): "
+                        "Prs0 mic1"
+                    ),
+                ),
+            ),
+            RawCrashLog(
+                filename="panic-full-mock-smc-02.ips",
+                timestamp=now - timedelta(days=11),
+                source="mock",
+                content=_build_ips_content(
+                    incident_id="MOCK-INCIDENT-SMC-02",
+                    timestamp_iso=recent_2,
+                    product="iPhone17,1",
+                    os_version="18.2.1 (22C161)",
+                    panic_string=(
+                        "panic(cpu 2 caller 0xfffffff01e5f6a7b): SMC PANIC - ASSERT: "
+                        "i2c0 power rail timeout during charging telemetry poll"
+                    ),
+                ),
+            ),
+        ),
+        profiles=(),
+    )
+
+    cut_sim_scam = _MockScenario(
+        info=MockScenarioInfo(
+            id="cut_sim_us_a3083_scam",
+            label="Cut-SIM US A3083 Scam + MDM",
+            summary=(
+                "US LL/A A3083 unit (eSIM-only model at risk of CNC SIM-cut frame mod), "
+                "active MDM supervision, carrier lock flag, untrusted root CA, and panic."
+            ),
+            expected_verdict="WALK_AWAY",
+        ),
+        identity=DeviceIdentity(
+            udid="00008140-001C333300000003",
+            device_name="Mock US A3083 Scam",
+            product_type="iPhone17,1",
+            marketing_name="iPhone 16 Pro",
+            model_number="MYN83LL/A",
+            regulatory_model_number="A3083",
+            region_info="LL/A",
+            serial_number="MOCKUS16PRO03",
+            imei="350000000000050",
+            imei2="350000000000068",
+            total_disk_capacity_bytes=128 * 1024**3,
+            device_color="Natural Titanium",
+            product_version="18.1.1",
+            build_version="22B91",
+            activation_state="Activated",
+            is_supervised=True,
+            wifi_address="02:00:00:00:03:01",
+            bluetooth_address="02:00:00:00:03:02",
+            sim_status="kCTSIMSupportSIMStatusNotInserted",
+            carrier_lock_hint="US Carrier Lock Indicator Present",
+            first_use_date=date(2024, 9, 25),
+        ),
+        battery=RawBatteryTelemetry(
+            design_capacity_mah=3582,
+            nominal_charge_capacity_mah=3546,
+            apple_raw_max_capacity_mah=3560,
+            apple_raw_current_capacity_mah=2492,
+            cycle_count=435,
+            voltage_mv=4020,
+            instant_amperage_ma=980,
+            temperature_c=31.1,
+            state_of_charge_pct=70,
+            is_charging=True,
+            external_connected=True,
+            serial="F8Y44390003MOCKUS",
+            manufacture_date=date(2024, 9, 1),
+            raw_source={
+                "DesignCapacity": 3582,
+                "NominalChargeCapacity": 3546,
+                "AppleRawMaxCapacity": 3560,
+                "AppleRawCurrentCapacity": 2492,
+                "CycleCount": 435,
+                "Voltage": 4020,
+                "InstantAmperage": 980,
+                "Temperature": 3110,
+            },
+            captured_at=now,
+        ),
+        crash_logs=(
+            RawCrashLog(
+                filename="panic-full-mock-aop-03.ips",
+                timestamp=now - timedelta(days=6),
+                source="mock",
+                content=_build_ips_content(
+                    incident_id="MOCK-INCIDENT-AOP-03",
+                    timestamp_iso=older_1,
+                    product="iPhone17,1",
+                    os_version="18.1.1 (22B91)",
+                    panic_string=(
+                        "panic(cpu 1 caller 0xfffffff011223344): AOP PANIC - "
+                        "sensor hub communication timeout on SPI bus"
+                    ),
+                ),
+            ),
+        ),
+        profiles=(
+            ConfigurationProfile(
+                identifier="com.mock.corp.mdm.enrollment",
+                display_name="Enterprise Device Management",
+                organization="Mock Fleet Corp",
+                description="Enforces remote device management and custom root trust.",
+                payload_types=[
+                    "com.apple.mdm",
+                    "com.apple.security.root",
+                ],
+                is_mdm=True,
+                is_managed=True,
+                has_root_ca=True,
+                has_vpn_or_dns=False,
+                raw_payload={"PayloadIdentifier": "com.mock.corp.mdm.enrollment"},
+            ),
+        ),
+    )
+
+    return {
+        clean_au.info.id: clean_au,
+        boosted_panic.info.id: boosted_panic,
+        cut_sim_scam.info.id: cut_sim_scam,
+    }
+
+
+class MockDeviceProvider:
+    """Offline read-only device provider serving deterministic buyer scenarios."""
+
+    def __init__(self, default_scenario: str = "clean_au_a3293") -> None:
+        self._scenarios = _build_scenarios()
+        if default_scenario not in self._scenarios:
+            raise KeyError(f"Unknown default mock scenario: {default_scenario}")
+        self._default_scenario = default_scenario
+
+    @property
+    def provider_name(self) -> str:
+        return "MockDeviceProvider"
+
+    @property
+    def source_mode(self) -> Literal["usb", "demo", "import"]:
+        return "demo"
+
+    def list_scenarios(self) -> list[MockScenarioInfo]:
+        """Return metadata for all built-in demo scenarios."""
+        return [scenario.info for scenario in self._scenarios.values()]
+
+    def _resolve(self, udid: str | None) -> _MockScenario:
+        key = udid or self._default_scenario
+        if key not in self._scenarios:
+            raise KeyError(f"Unknown mock scenario ID: {key}")
+        return self._scenarios[key]
+
+    async def list_devices(self) -> list[str]:
+        return list(self._scenarios.keys())
+
+    async def get_identity(self, udid: str | None = None) -> DeviceIdentity:
+        return self._resolve(udid).identity
+
+    async def get_battery_telemetry(self, udid: str | None = None) -> RawBatteryTelemetry:
+        return self._resolve(udid).battery
+
+    async def pull_crash_logs(self, udid: str | None = None) -> list[RawCrashLog]:
+        return list(self._resolve(udid).crash_logs)
+
+    async def get_profiles(self, udid: str | None = None) -> list[ConfigurationProfile]:
+        return list(self._resolve(udid).profiles)
+
+    async def collect_snapshot(self, udid: str | None = None) -> DeviceSnapshot:
+        scenario = self._resolve(udid)
+        return DeviceSnapshot(
+            source_mode=self.source_mode,
+            scenario_id=scenario.info.id,
+            captured_at=datetime.now(UTC),
+            identity=scenario.identity,
+            battery=scenario.battery,
+            crash_logs=list(scenario.crash_logs),
+            profiles=list(scenario.profiles),
+            warnings=[],
+        )

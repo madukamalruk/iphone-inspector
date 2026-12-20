@@ -1,0 +1,39 @@
+"""Core read-only models, provider protocol, and built-in mock scenarios."""
+
+from iphone_inspector.core.mock_provider import MockDeviceProvider
+from iphone_inspector.core.models import (
+    SEVERITY_RANK,
+    ConfigurationProfile,
+    DeviceIdentity,
+    DeviceSnapshot,
+    Finding,
+    MockScenarioInfo,
+    RawBatteryTelemetry,
+    RawCrashLog,
+    RegionAssessment,
+    Severity,
+    worst_severity,
+)
+from iphone_inspector.core.provider import (
+    FORBIDDEN_WRITE_VERBS,
+    ReadOnlyDeviceProvider,
+    assert_read_only_provider,
+)
+
+__all__ = [
+    "ConfigurationProfile",
+    "DeviceIdentity",
+    "DeviceSnapshot",
+    "FORBIDDEN_WRITE_VERBS",
+    "Finding",
+    "MockDeviceProvider",
+    "MockScenarioInfo",
+    "RawBatteryTelemetry",
+    "RawCrashLog",
+    "ReadOnlyDeviceProvider",
+    "RegionAssessment",
+    "SEVERITY_RANK",
+    "Severity",
+    "assert_read_only_provider",
+    "worst_severity",
+]
