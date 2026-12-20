@@ -1,0 +1,307 @@
+export type Severity = "PASS" | "INFO" | "CAUTION" | "AVOID" | "HARD_STOP";
+export type BuyerVerdict = "BUY" | "NEGOTIATE" | "WALK_AWAY";
+export type ChecklistStatus = "PASS" | "CAUTION" | "FAIL" | "PENDING" | "NA";
+
+export interface Finding {
+  code: string;
+  module: string;
+  severity: Severity;
+  title: string;
+  detail: string;
+  evidence: Record<string, unknown>;
+}
+
+export interface DeviceIdentity {
+  udid: string;
+  device_name: string;
+  product_type: string;
+  marketing_name: string;
+  model_number: string;
+  regulatory_model_number: string;
+  region_info: string;
+  serial_number: string;
+  imei: string;
+  imei2: string;
+  total_disk_capacity_bytes: number | null;
+  device_color: string;
+  product_version: string;
+  build_version: string;
+  activation_state: string;
+  is_supervised: boolean;
+  wifi_address: string;
+  bluetooth_address: string;
+  sim_status: string;
+  carrier_lock_hint: string;
+  first_use_date: string | null;
+}
+
+export interface RawBatteryTelemetry {
+  design_capacity_mah: number | null;
+  nominal_charge_capacity_mah: number | null;
+  apple_raw_max_capacity_mah: number | null;
+  apple_raw_current_capacity_mah: number | null;
+  cycle_count: number | null;
+  voltage_mv: number | null;
+  instant_amperage_ma: number | null;
+  temperature_c: number | null;
+  state_of_charge_pct: number | null;
+  is_charging: boolean | null;
+  external_connected: boolean | null;
+  serial: string;
+  manufacture_date: string | null;
+  captured_at: string;
+}
+
+export interface ConfigurationProfile {
+  identifier: string;
+  display_name: string;
+  organization: string;
+  description: string;
+  payload_types: string[];
+  is_mdm: boolean;
+  is_managed: boolean;
+  has_root_ca: boolean;
+  has_vpn_or_dns: boolean;
+}
+
+export interface DeviceSnapshot {
+  source_mode: "usb" | "demo" | "import";
+  scenario_id: string | null;
+  captured_at: string;
+  identity: DeviceIdentity;
+  battery: RawBatteryTelemetry | null;
+  profiles: ConfigurationProfile[];
+  warnings: string[];
+}
+
+export interface RegionAssessment {
+  overall_severity: Severity;
+  product_family: string;
+  a_number: string;
+  a_number_region: string;
+  sim_hardware: string;
+  region_code: string;
+  region_name: string;
+  is_supervised: boolean;
+  findings: Finding[];
+  check_coverage_url: string;
+  trcsl_sms_number: string;
+  trcsl_sms_text: string;
+  cross_check_prompts: string[];
+}
+
+export interface BatteryAssessment {
+  overall_severity: Severity;
+  design_capacity_mah: number | null;
+  nominal_charge_capacity_mah: number | null;
+  apple_raw_max_capacity_mah: number | null;
+  nominal_ratio_pct: number | null;
+  raw_ratio_pct: number | null;
+  effective_real_health_pct: number | null;
+  settings_health_pct: number | null;
+  settings_gap_pct: number | null;
+  cycle_count: number | null;
+  voltage_mv: number | null;
+  instant_amperage_ma: number | null;
+  power_w: number | null;
+  temperature_c: number | null;
+  state_of_charge_pct: number | null;
+  manufacture_date: string | null;
+  findings: Finding[];
+}
+
+export interface WhCheckResult {
+  product_type: string | null;
+  design_capacity_mah: number;
+  nominal_voltage_v: number;
+  start_soc_pct: number;
+  end_soc_pct: number;
+  claimed_health_pct: number;
+  expected_min_wh: number;
+  expected_mid_wh: number;
+  expected_max_wh: number;
+  measured_wh: number | null;
+  estimated_health_min_pct: number | null;
+  estimated_health_mid_pct: number | null;
+  estimated_health_max_pct: number | null;
+  health_delta_pct: number | null;
+  finding: Finding | null;
+}
+
+export interface PanicSignature {
+  id: string;
+  name: string;
+  subsystem: string;
+  severity: Severity;
+  probable_cause: string;
+  buyer_action: string;
+  source_ref: string;
+}
+
+export interface ParsedCrashLog {
+  filename: string;
+  log_type: "panic_full" | "reset_counter" | "jetsam" | "other";
+  timestamp: string | null;
+  bug_type: string;
+  product: string;
+  os_version: string;
+  incident_id: string;
+  panic_string: string;
+  excerpt: string;
+  matched_signatures: PanicSignature[];
+  severity: Severity;
+}
+
+export interface PanicAssessment {
+  overall_severity: Severity;
+  verdict_label: "CLEAN" | "INVESTIGATE" | "HARD_STOP";
+  panic_full_total: number;
+  panic_7d_count: number;
+  panic_30d_count: number;
+  panic_90d_count: number;
+  reset_counter_count: number;
+  jetsam_count: number;
+  parsed_logs: ParsedCrashLog[];
+  findings: Finding[];
+}
+
+export interface IocMatch {
+  indicator_id: string;
+  indicator_name: string;
+  matched_value: string;
+  target: string;
+}
+
+export interface SecurityAssessment {
+  overall_severity: Severity;
+  is_supervised: boolean;
+  profile_count: number;
+  mdm_count: number;
+  root_ca_count: number;
+  vpn_dns_count: number;
+  ioc_match_count: number;
+  ioc_matches: IocMatch[];
+  findings: Finding[];
+}
+
+export interface ImportedPartRow {
+  item: string;
+  value: string;
+  status: string;
+  flagged: boolean;
+}
+
+export interface ImportedVerificationReport {
+  filename: string;
+  source_format: string;
+  overall_severity: Severity;
+  serial_number: string;
+  imei: string;
+  region_code: string;
+  verification_score: number | null;
+  battery_health_pct: number | null;
+  cycle_count: number | null;
+  changed_parts: string[];
+  parts: ImportedPartRow[];
+  findings: Finding[];
+}
+
+export interface ChecklistItemState {
+  id: string;
+  order: number;
+  title: string;
+  category: string;
+  weight: number;
+  kind: "auto" | "manual";
+  critical: boolean;
+  status: ChecklistStatus;
+  earned_points: number;
+  note: string;
+}
+
+export interface BuyerScoreResult {
+  score: number;
+  verdict: BuyerVerdict;
+  overall_severity: Severity;
+  checklist_complete: boolean;
+  completed_count: number;
+  pending_count: number;
+  hard_stop_reasons: string[];
+  items: ChecklistItemState[];
+  findings: Finding[];
+}
+
+export interface ScanResponse {
+  snapshot: DeviceSnapshot;
+  region: RegionAssessment;
+  battery: BatteryAssessment | null;
+  wh_check: WhCheckResult | null;
+  panic: PanicAssessment;
+  security: SecurityAssessment;
+  buyer_score: BuyerScoreResult;
+  imports: ImportedVerificationReport[];
+}
+
+export interface MockScenarioInfo {
+  id: string;
+  label: string;
+  summary: string;
+  expected_verdict: string;
+}
+
+export interface BatteryPreset {
+  product_type: string;
+  marketing_name: string;
+  design_capacity_mah: number;
+  nominal_voltage_v: number;
+}
+
+export interface TelemetrySample {
+  tick: number;
+  captured_at: string;
+  voltage_mv: number | null;
+  instant_amperage_ma: number | null;
+  power_w: number | null;
+  temperature_c: number | null;
+  state_of_charge_pct: number | null;
+  is_charging: boolean | null;
+}
+
+export interface HealthResponse {
+  app: string;
+  version: string;
+  read_only: boolean;
+  usb_available: boolean;
+}
+
+export interface ScenariosResponse {
+  scenarios: MockScenarioInfo[];
+  battery_presets: Record<string, BatteryPreset>;
+}
+
+export interface ImportResponse {
+  report: ImportedVerificationReport;
+  correlation_findings: Finding[];
+  buyer_score: BuyerScoreResult | null;
+}
+
+export interface ReportExportResponse {
+  filename: string;
+  saved_path: string | null;
+  generated_at: string;
+  html: string;
+}
+
+export interface CreditEntry {
+  name: string;
+  license: string;
+  role: string;
+  url: string;
+}
+
+export interface CreditsResponse {
+  app: string;
+  version: string;
+  clean_room_notice: string;
+  libraries: CreditEntry[];
+}

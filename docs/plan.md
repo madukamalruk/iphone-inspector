@@ -78,9 +78,9 @@
 - **Goal:** Build a crisp, high-craft technical English UI covering all 5 modules, live telemetry chart, offline demo mode, drag-and-drop import, checklist, and Credits modal.
 - **Files touched:** `frontend/package.json`, `frontend/vite.config.ts` (`outDir: "../src/iphone_inspector/web_out"`), `frontend/src/**`.
 - **Tasks:**
-  - [ ] Scaffold Vite React TypeScript app outputting to `src/iphone_inspector/web_out` (never `./dist`).
-  - [ ] Build calm diagnostic UI (`impeccable` polish): Device Header + Mode Switcher (USB / Demo / Import), Identity & Region Scam Guard, Battery Forensics + Live 1 Hz Chart + `Wh` Comparator, Panic Log Decoder, Security/MDM Audit, 30-Min Checklist + 100-Pt Score, Export Report, Credits modal.
-  - [ ] Verify production build and run live browser subagent + Chrome DevTools console/network/a11y inspection against `--demo` server.
+  - [x] Scaffold Vite React TypeScript app outputting to `src/iphone_inspector/web_out` (never `./dist`).
+  - [x] Build calm diagnostic UI (`impeccable` polish): Device Header + Mode Switcher (USB / Demo / Import), Identity & Region Scam Guard, Battery Forensics + Live 1 Hz Chart + `Wh` Comparator, Panic Log Decoder, Security/MDM Audit, 30-Min Checklist + 100-Pt Score, Export Report, Credits modal.
+  - [x] Verify production build and run live browser subagent + Chrome DevTools console/network/a11y inspection against `--demo` server.
 - **Verification Check:** `Push-Location frontend; npm run typecheck; npm run build; Pop-Location` + zero console errors / layout issues in live browser audit.
 
 ---

@@ -1,0 +1,143 @@
+import type {
+  BuyerScoreResult,
+  ChecklistStatus,
+  CreditsResponse,
+  HealthResponse,
+  ImportResponse,
+  ReportExportResponse,
+  ScanResponse,
+  ScenariosResponse,
+  WhCheckResult,
+} from "./types";
+
+declare global {
+  interface Window {
+    __INSPECTOR_TOKEN__?: string;
+  }
+}
+
+export function getInspectorToken(): string {
+  const metaToken = document
+    .querySelector('meta[name="inspector-token"]')
+    ?.getAttribute("content");
+  if (metaToken && metaToken.trim().length > 0) {
+    return metaToken.trim();
+  }
+  if (typeof window !== "undefined" && window.__INSPECTOR_TOKEN__) {
+    return window.__INSPECTOR_TOKEN__.trim();
+  }
+  return "";
+}
+
+async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  const token = getInspectorToken();
+  if (token) {
+    headers.set("X-Inspector-Token", token);
+  }
+  if (init.body && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  const response = await fetch(path, { ...init, headers });
+  if (!response.ok) {
+    let detail = `Request failed (${response.status})`;
+    try {
+      const payload = (await response.json()) as { detail?: string };
+      if (payload.detail) {
+        detail = payload.detail;
+      }
+    } catch {
+      // keep fallback status text
+    }
+    throw new Error(detail);
+  }
+  return (await response.json()) as T;
+}
+
+export function fetchHealth(): Promise<HealthResponse> {
+  return apiFetch<HealthResponse>("/api/health");
+}
+
+export function fetchScenarios(): Promise<ScenariosResponse> {
+  return apiFetch<ScenariosResponse>("/api/scenarios");
+}
+
+export function runScan(params: {
+  mode: "usb" | "demo";
+  scenario_id?: string | null;
+  udid?: string | null;
+  settings_health_pct?: number | null;
+  documented_replacement?: boolean;
+  stix2_json?: string | null;
+}): Promise<ScanResponse> {
+  return apiFetch<ScanResponse>("/api/scan", {
+    method: "POST",
+    body: JSON.stringify(params),
+  });
+}
+
+export function runWhCheck(params: {
+  claimed_health_pct: number;
+  measured_wh?: number | null;
+  product_type?: string | null;
+  design_capacity_mah?: number | null;
+  start_soc_pct: number;
+  end_soc_pct: number;
+}): Promise<WhCheckResult> {
+  return apiFetch<WhCheckResult>("/api/battery/wh-check", {
+    method: "POST",
+    body: JSON.stringify(params),
+  });
+}
+
+export function importArtifact(filename: string, content: string): Promise<ImportResponse> {
+  return apiFetch<ImportResponse>("/api/import", {
+    method: "POST",
+    body: JSON.stringify({ filename, content }),
+  });
+}
+
+export function updateChecklist(
+  manual_statuses: Record<string, ChecklistStatus>,
+): Promise<BuyerScoreResult> {
+  return apiFetch<BuyerScoreResult>("/api/checklist/score", {
+    method: "POST",
+    body: JSON.stringify({ manual_statuses }),
+  });
+}
+
+export function exportReport(
+  notes: string,
+  save_to_disk = true,
+): Promise<ReportExportResponse> {
+  return apiFetch<ReportExportResponse>("/api/report/export", {
+    method: "POST",
+    body: JSON.stringify({ notes, save_to_disk }),
+  });
+}
+
+export function fetchCredits(): Promise<CreditsResponse> {
+  return apiFetch<CreditsResponse>("/api/credits");
+}
+
+export function openTelemetryStream(params: {
+  mode: "usb" | "demo";
+  scenarioId?: string | null;
+  udid?: string | null;
+}): EventSource {
+  const query = new URLSearchParams();
+  query.set("mode", params.mode);
+  if (params.scenarioId) {
+    query.set("scenario_id", params.scenarioId);
+  }
+  if (params.udid) {
+    query.set("udid", params.udid);
+  }
+  query.set("interval_s", "1.0");
+  const token = getInspectorToken();
+  if (token) {
+    query.set("token", token);
+  }
+  return new EventSource(`/api/telemetry/stream?${query.toString()}`);
+}
