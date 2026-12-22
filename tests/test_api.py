@@ -251,6 +251,8 @@ def test_api_happy_paths_and_report_export(tmp_path: Path) -> None:
     parsed_audit = json.loads(json_body["json_text"])
     assert parsed_audit["schema_version"] == "1.5"
     assert parsed_audit["charge_test"]["edge_delta_soc_pct"] == 5
+    assert "benchmark" in parsed_audit
+    assert parsed_audit["benchmark"]["metrics"]
     assert "buyer_score" in parsed_audit
     assert "session_comparison" in parsed_audit
 

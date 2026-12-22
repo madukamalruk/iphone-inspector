@@ -171,6 +171,15 @@
 
 ---
 
+### Slice 15 — v1.6 Realistic 2-Year Optimum Benchmark, Arbitrary-Count Shop Batch Compare, 16 Pro Checklist & Apple UI Polish (`~35 min`)
+- **Goal:** Benchmark any inspected iPhone against realistic ~2-year used targets (`>=85–88%` BMS health, `<=450` cycles, `<=250` WeightedRa, `<=45 °C` peak temp, `0` disconnects/panics, AU/SG/NZ/UK/EU/JP/KR green), support arbitrary shop batch sizes (`50` history slots + direct Compare USB scan), update M5 manual stages for iPhone 16 Pro physical checks, and apply Apple-grade translucent/hairline UI polish.
+- **Tasks:**
+  - [x] Create `benchmark.py` (`evaluate_optimum_benchmark`), update `scoring.py` stages (`Auto-Brightness`, `Manual Analytics & VPN`, `Camera Control & Action Button`), extend `routes.py` + `html_report.py` + `report.html.j2`, and expand `session_history` capacity to `50` with `benchmark_fit_pct` and `weighted_ra` ranking tie-breakers.
+  - [x] Render the **2-Year Used Optimum Benchmark** card on `OverviewTab.tsx`, shop batch triage + direct USB scan on `SessionCompareTab.tsx`, and Apple-grade frosted topbar + elevated card styling in `styles.css`.
+  - [x] Verify `tests/test_benchmark.py` + full suite (`113` passed, `ruff` 0, `pyright` 0, `tsc` 0, `vite build` 0), Browser QA (`1280×800` & `640×600`, `0` errors), rebuilt `iPhoneInspector.exe` `--demo --smoke-test`, and local commit on `main`.
+
+---
+
 ## Candidate Project Skills (Earned Only)
 *Create `.agents/skills/<name>/SKILL.md` only after the pattern repeats twice:*
 - `add-panic-signature` — Adding/verifying new `.ips` panic fixtures and signature rules.

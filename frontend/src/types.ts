@@ -3,6 +3,27 @@ export type BuyerVerdict = "BUY" | "NEGOTIATE" | "WALK_AWAY";
 export type ChecklistStatus = "PASS" | "CAUTION" | "FAIL" | "PENDING" | "NA";
 export type RegionTier = "TIER_1_BEST" | "TIER_2_ACCEPTABLE" | "CAUTION_VERIFY" | "AVOID";
 export type TargetProfile = "any" | "iphone16pro_256";
+export type BenchmarkStatus = "OPTIMUM" | "ACCEPTABLE" | "BELOW" | "AVOID" | "UNKNOWN";
+export type RelativeVerdict = "ABOVE_OPTIMUM" | "MEETS_OPTIMUM" | "BELOW_OPTIMUM" | "AVOID";
+
+export interface BenchmarkMetricCheck {
+  id: string;
+  label: string;
+  target_label: string;
+  actual_label: string;
+  status: BenchmarkStatus;
+  score_weight: number;
+  earned_weight: number;
+  note: string;
+}
+
+export interface OptimumBenchmarkResult {
+  profile_name: string;
+  fit_pct: number;
+  relative_verdict: RelativeVerdict;
+  summary: string;
+  metrics: BenchmarkMetricCheck[];
+}
 
 export interface Finding {
   code: string;
@@ -348,6 +369,7 @@ export interface ScanResponse {
   panic: PanicAssessment;
   security: SecurityAssessment;
   buyer_score: BuyerScoreResult;
+  benchmark?: OptimumBenchmarkResult | null;
   imports: ImportedVerificationReport[];
 }
 
@@ -367,6 +389,9 @@ export interface SessionComparisonEntry {
   cycle_count: number | null;
   cell_disconnect_count: number | null;
   total_operating_hours: number | null;
+  weighted_ra?: number | null;
+  lifetime_max_temp_c?: number | null;
+  benchmark_fit_pct?: number | null;
   panic_full_total: number;
   is_supervised: boolean;
   score: number;

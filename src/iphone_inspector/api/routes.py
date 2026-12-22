@@ -30,6 +30,10 @@ from iphone_inspector.analyzers.battery import (
     detect_frozen_telemetry,
     evaluate_wh_check,
 )
+from iphone_inspector.analyzers.benchmark import (
+    OptimumBenchmarkResult,
+    evaluate_optimum_benchmark,
+)
 from iphone_inspector.analyzers.importers import (
     ImportedVerificationReport,
     correlate_import_with_snapshot,
@@ -90,6 +94,7 @@ class ScanResponse(BaseModel):
     panic: PanicAssessment
     security: SecurityAssessment
     buyer_score: BuyerScoreResult
+    benchmark: OptimumBenchmarkResult | None = None
     imports: list[ImportedVerificationReport] = Field(default_factory=list)
 
 
@@ -111,6 +116,9 @@ class SessionComparisonEntry(BaseModel):
     cycle_count: int | None = None
     cell_disconnect_count: int | None = None
     total_operating_hours: float | None = None
+    weighted_ra: int | None = None
+    lifetime_max_temp_c: float | None = None
+    benchmark_fit_pct: int | None = None
     panic_full_total: int = 0
     is_supervised: bool = False
     score: int
@@ -131,6 +139,7 @@ class _SessionRecord:
     correlation_findings: list[Finding]
     manual_statuses: dict[str, ChecklistStatus]
     score: BuyerScoreResult
+    benchmark: OptimumBenchmarkResult | None
     target_profile: Literal["any", "iphone16pro_256"]
 
 
@@ -267,6 +276,7 @@ class InspectorService:
         self.correlation_findings: list[Finding] = []
         self.manual_statuses: dict[str, ChecklistStatus] = {}
         self.active_score: BuyerScoreResult | None = None
+        self.active_benchmark: OptimumBenchmarkResult | None = None
         self.active_target_profile: Literal["any", "iphone16pro_256"] = "any"
         self.active_history_id: str | None = None
         self._session_seq: int = 0
@@ -329,6 +339,13 @@ class InspectorService:
                 if self.active_battery
                 else None
             ),
+            weighted_ra=self.active_battery.weighted_ra if self.active_battery else None,
+            lifetime_max_temp_c=(
+                self.active_battery.lifetime_max_temp_c if self.active_battery else None
+            ),
+            benchmark_fit_pct=(
+                self.active_benchmark.fit_pct if self.active_benchmark else None
+            ),
             panic_full_total=self.active_panic.panic_full_total,
             is_supervised=self.active_region.is_supervised,
             score=self.active_score.score,
@@ -347,6 +364,7 @@ class InspectorService:
             correlation_findings=list(self.correlation_findings),
             manual_statuses=dict(self.manual_statuses),
             score=self.active_score,
+            benchmark=self.active_benchmark,
             target_profile=self.active_target_profile,
         )
         return entry, record
@@ -405,11 +423,11 @@ class InspectorService:
 
         entry, record = self._build_entry_and_record(entry_id)
         remaining.append(entry)
-        if len(remaining) > 25:
-            evicted = remaining[:-25]
+        if len(remaining) > 50:
+            evicted = remaining[:-50]
             for old in evicted:
                 self.session_records.pop(old.id, None)
-            remaining = remaining[-25:]
+            remaining = remaining[-50:]
 
         self.session_history = remaining
         self.session_records[entry_id] = record
@@ -421,11 +439,13 @@ class InspectorService:
             key=lambda e: (
                 _VERDICT_ORDER.get(e.verdict, 9),
                 -e.score,
+                -(e.benchmark_fit_pct if e.benchmark_fit_pct is not None else -1),
                 _TIER_ORDER.get(e.region_tier, 9),
                 e.panic_full_total,
                 -(e.real_battery_pct if e.real_battery_pct is not None else -1.0),
                 e.cycle_count if e.cycle_count is not None else 99999,
                 e.cell_disconnect_count if e.cell_disconnect_count is not None else 99,
+                e.weighted_ra if e.weighted_ra is not None else 9999,
             ),
         )
         return [
@@ -451,6 +471,7 @@ class InspectorService:
         self.correlation_findings = list(record.correlation_findings)
         self.manual_statuses = dict(record.manual_statuses)
         self.active_score = record.score
+        self.active_benchmark = record.benchmark
         self.active_target_profile = record.target_profile
         self.active_history_id = entry_id
         self._active_device_key = (
@@ -477,6 +498,7 @@ class InspectorService:
             panic=self.active_panic,
             security=self.active_security,
             buyer_score=self.active_score,
+            benchmark=self.active_benchmark,
             imports=list(self.active_imports),
         )
 
@@ -558,6 +580,14 @@ class InspectorService:
         self.active_imports = []
         self.correlation_findings = []
         self._recompute_score()
+        self.active_benchmark = evaluate_optimum_benchmark(
+            snapshot=snapshot,
+            region=region,
+            battery=battery,
+            panic=panic,
+            security=security,
+            target_profile=req.target_profile,
+        )
         self._record_session_entry()
         return self._build_scan_response()
 
@@ -578,6 +608,18 @@ class InspectorService:
             target_profile=self.active_target_profile,
         )
         self._recompute_score()
+        if (
+            self.active_panic is not None
+            and self.active_security is not None
+        ):
+            self.active_benchmark = evaluate_optimum_benchmark(
+                snapshot=self.active_snapshot,
+                region=self.active_region,
+                battery=self.active_battery,
+                panic=self.active_panic,
+                security=self.active_security,
+                target_profile=self.active_target_profile,
+            )
         self._sync_latest_history()
         return self._build_scan_response()
 
@@ -656,6 +698,7 @@ class InspectorService:
             analytics_battery=self.active_analytics_battery,
             wh_check=self.active_wh_check,
             charge_test=req.charge_test,
+            benchmark=self.active_benchmark,
             panic=self.active_panic,
             security=self.active_security,
             buyer_score=score,

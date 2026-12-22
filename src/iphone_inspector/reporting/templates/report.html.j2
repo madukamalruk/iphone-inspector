@@ -183,6 +183,30 @@
     </div>
     {% endif %}
 
+    {% if bundle.benchmark %}
+    <section class="section">
+      <h2>Optimum Baseline Comparison ({{ bundle.benchmark.profile_name }})</h2>
+      <div class="kv">
+        <span class="kv-label">Fit vs ~2-Year Used Optimum</span>
+        <span class="mono"><strong>{{ bundle.benchmark.fit_pct }}%</strong> — <span class="badge badge-{{ 'PASS' if bundle.benchmark.relative_verdict in ['ABOVE_OPTIMUM', 'MEETS_OPTIMUM'] else ('CAUTION' if bundle.benchmark.relative_verdict == 'BELOW_OPTIMUM' else 'AVOID') }}">{{ bundle.benchmark.relative_verdict }}</span></span>
+      </div>
+      <p class="subtitle" style="margin: 6px 0;">{{ bundle.benchmark.summary }}</p>
+      <table>
+        <thead><tr><th>Criterion</th><th>2-Yr Optimum Target</th><th>This Device</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for m in bundle.benchmark.metrics %}
+          <tr>
+            <td><strong>{{ m.label }}</strong><div class="subtitle">{{ m.note }}</div></td>
+            <td class="mono">{{ m.target_label }}</td>
+            <td class="mono">{{ m.actual_label }}</td>
+            <td><span class="badge badge-{{ 'PASS' if m.status == 'OPTIMUM' else ('INFO' if m.status == 'ACCEPTABLE' else ('CAUTION' if m.status == 'BELOW' else ('PENDING' if m.status == 'UNKNOWN' else 'AVOID'))) }}">{{ m.status }}</span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+    {% endif %}
+
     <section class="section">
       <h2>1. Device Identity &amp; Region Scam Guard (M1)</h2>
       <div class="grid">

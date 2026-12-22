@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from iphone_inspector.analyzers.analytics_battery import AnalyticsBatteryAssessment
 from iphone_inspector.analyzers.battery import BatteryAssessment, WhCheckResult
+from iphone_inspector.analyzers.benchmark import OptimumBenchmarkResult
 from iphone_inspector.analyzers.importers import ImportedVerificationReport
 from iphone_inspector.analyzers.panic import PanicAssessment
 from iphone_inspector.analyzers.region import RegionAssessment
@@ -85,6 +86,7 @@ class InspectionReportBundle(BaseModel):
     analytics_battery: AnalyticsBatteryAssessment | None = None
     wh_check: WhCheckResult | None = None
     charge_test: ChargeTestSummary | None = None
+    benchmark: OptimumBenchmarkResult | None = None
     panic: PanicAssessment
     security: SecurityAssessment
     buyer_score: BuyerScoreResult
@@ -183,6 +185,11 @@ def build_json_audit_payload(
         ),
         "wh_check": (
             bundle.wh_check.model_dump(mode="json") if bundle.wh_check is not None else None
+        ),
+        "benchmark": (
+            bundle.benchmark.model_dump(mode="json")
+            if bundle.benchmark is not None
+            else None
         ),
         "charge_test": (
             bundle.charge_test.model_dump(mode="json")

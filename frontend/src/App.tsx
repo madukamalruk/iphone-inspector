@@ -145,6 +145,7 @@ export function App() {
       profile: TargetProfile;
       stix2Json?: string;
       newUsbCandidate?: boolean;
+      stayOnCurrentTab?: boolean;
       udid?: string;
     }) => {
       setLoading(true);
@@ -170,8 +171,10 @@ export function App() {
         if (opts.newUsbCandidate) {
           setSettingsHealthInput("");
           setDocumentedReplacement(false);
-          setActiveTab("overview");
-          window.scrollTo(0, 0);
+          if (!opts.stayOnCurrentTab) {
+            setActiveTab("overview");
+            window.scrollTo(0, 0);
+          }
         }
         setCorrelationFindings([]);
         setLastExportedReport(null);
@@ -812,6 +815,18 @@ export function App() {
               mode={mode}
               entries={history}
               loadingShortlist={shortlistLoading}
+              scanningUsb={loading}
+              onScanUsbNow={() =>
+                void executeScan({
+                  targetMode: "usb",
+                  targetScenario: scenarioId,
+                  healthPctText: "",
+                  replacement: false,
+                  profile: targetProfile,
+                  newUsbCandidate: true,
+                  stayOnCurrentTab: true,
+                })
+              }
               onLoadEntry={handleLoadHistoryEntry}
               onLoadDemoShortlist={handleLoadDemoShortlist}
               onClearHistory={handleClearHistory}

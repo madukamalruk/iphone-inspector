@@ -59,13 +59,14 @@ CHECKLIST_STAGES: tuple[ChecklistStageSpec, ...] = (
     ChecklistStageSpec(
         id="parts_history",
         order=3,
-        title="iOS Parts & Service History + True Tone",
+        title="Parts & Service History, True Tone & Auto-Brightness",
         category="Software",
         weight=8,
         kind="manual",
         guidance=(
             "Check Settings -> General -> About -> Parts & Service History for "
-            "'Unknown' or 'Used' notices and confirm True Tone toggles normally."
+            "'Unknown'/'Used' notices, confirm True Tone toggles cleanly, and verify "
+            "Auto-Brightness responds to covering the ambient light sensor."
         ),
     ),
     ChecklistStageSpec(
@@ -104,11 +105,15 @@ CHECKLIST_STAGES: tuple[ChecklistStageSpec, ...] = (
     ChecklistStageSpec(
         id="apple_diagnostics",
         order=7,
-        title="Built-In Apple Diagnostics",
+        title="Manual Analytics Logs, VPN/Profiles & Apple Diagnostics",
         category="Diagnostics",
         weight=6,
         kind="manual",
-        guidance="Run Apple Diagnostics if available or verify zero service alerts.",
+        guidance=(
+            "Open Settings -> Privacy & Security -> Analytics Data to spot any manual "
+            "panic logs, verify Settings -> General -> VPN & Device Management is empty, "
+            "and run built-in Apple Diagnostics if available."
+        ),
     ),
     ChecklistStageSpec(
         id="live_erase_activation",
@@ -139,13 +144,14 @@ CHECKLIST_STAGES: tuple[ChecklistStageSpec, ...] = (
     ChecklistStageSpec(
         id="cameras_audio_sensors",
         order=10,
-        title="Cameras (0.5x/1x/3x-5x), LiDAR, Mics & Speakers",
+        title="Cameras (0.5x–5x), Camera Control, Action Button & Audio",
         category="Optics & Audio",
         weight=6,
         kind="manual",
         guidance=(
-            "Test every rear/front lens (focus, OIS rattle/dust), earpiece/bottom "
-            "speakers, Voice Memos mics, and proximity sensor."
+            "Test every lens (0.5x/1x/5x focus, OIS), test the capacitive Camera Control "
+            "press/slide button & Action button (iPhone 16 Pro), earpiece/speakers, Voice "
+            "Memos mics, and proximity sensor."
         ),
     ),
     ChecklistStageSpec(

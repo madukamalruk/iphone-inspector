@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { FolderSearch, GitCompare, ListPlus, Trash2 } from "lucide-react";
+import { FolderSearch, GitCompare, ListPlus, Trash2, Usb } from "lucide-react";
 import type { SessionComparisonEntry } from "../types";
 import { VerdictBadge } from "./Badge";
 import { InfoTip } from "./InfoTip";
@@ -9,6 +9,8 @@ interface Props {
   mode: "usb" | "demo";
   entries: SessionComparisonEntry[];
   loadingShortlist?: boolean;
+  scanningUsb?: boolean;
+  onScanUsbNow?: () => void;
   onLoadEntry: (entryId: string) => Promise<void>;
   onLoadDemoShortlist?: () => Promise<void>;
   onClearHistory: () => Promise<void>;
@@ -29,18 +31,20 @@ export function SessionCompareTab({
   mode,
   entries,
   loadingShortlist = false,
+  scanningUsb = false,
+  onScanUsbNow,
   onLoadEntry,
   onLoadDemoShortlist,
   onClearHistory,
 }: Props) {
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [clearing, setClearing] = useState(false);
-  // API order already incorporates verdict, score and tie-breakers across both sources.
+  // API order already incorporates verdict, score, optimum benchmark fit, and wear tie-breakers.
   const candidates = entries.filter((entry) => entry.source_mode === mode);
   const leader = candidates[0];
   const runnerUp = candidates[1];
   const hasWinner = leader?.verdict === "BUY";
-  const busy = openingId !== null || loadingShortlist || clearing;
+  const busy = openingId !== null || loadingShortlist || clearing || scanningUsb;
 
   async function inspect(entryId: string) {
     setOpeningId(entryId);
@@ -82,10 +86,21 @@ export function SessionCompareTab({
           {mode === "usb" ? "USB shortlist" : "Demo shortlist"} ({candidates.length})
           <InfoTip
             label="Shortlist ranking info"
-            text="Ranks scanned phones separately per mode (USB vs Demo) by Verdict (BUY > NEGOTIATE > WALK_AWAY), Buyer Score, Region Tier, Panic count, BMS Battery %, and Cycles."
+            text="Ranks any batch (2, 3, 5, 8+ phones) per mode by Verdict, Score, 2-Year Optimum Fit %, Region Tier, Panics, Battery %, Cycles, Disconnects, and Cell Impedance."
           />
         </h2>
         <div className="toolbar-controls">
+          {mode === "usb" && onScanUsbNow && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={busy}
+              onClick={onScanUsbNow}
+            >
+              <Usb size={14} aria-hidden="true" />
+              {scanningUsb ? "Scanning USB..." : "Scan Connected USB Phone"}
+            </button>
+          )}
           {mode === "demo" && onLoadDemoShortlist && (
             <button
               type="button"
@@ -108,6 +123,12 @@ export function SessionCompareTab({
               <Trash2 size={14} aria-hidden="true" /> Clear Session History
             </button>
           )}
+        </div>
+      </div>
+
+      <div className="banner banner-info" style={{ marginBottom: 12 }}>
+        <div>
+          <strong>Shop Triage Workflow (Any Batch Size):</strong> Plug in &amp; Scan each shop unit sequentially (2, 3, 5, 8+ phones) → pick #1 with the best 2-Yr Optimum Fit &amp; lowest internal wear → click <em>Inspect Full Report</em> to finish manual M5 checks (True Tone, Auto-Brightness, Camera Control, Action Button, Manual Analytics &amp; VPN).
         </div>
       </div>
 
@@ -145,6 +166,10 @@ export function SessionCompareTab({
                     {Math.abs(leader.score - runnerUp.score)} pts vs #2
                   </dd>
                 )}
+              </div>
+              <div>
+                <dt>Optimum Fit</dt>
+                <dd>{leader.benchmark_fit_pct != null ? `${leader.benchmark_fit_pct}%` : "—"}</dd>
               </div>
               <div>
                 <dt>BMS estimate</dt>
@@ -197,6 +222,9 @@ export function SessionCompareTab({
                         <div className="inline-metrics">
                           <VerdictBadge verdict={entry.verdict} />
                           <strong className="mono tabular">{entry.score}/100</strong>
+                          {entry.benchmark_fit_pct != null && (
+                            <span className="badge badge-INFO tabular">{entry.benchmark_fit_pct}% Fit</span>
+                          )}
                           {entry.is_supervised && <span className="badge badge-HARD_STOP">Supervised</span>}
                         </div>
                         {flags.length > 0 ? (
@@ -229,6 +257,7 @@ export function SessionCompareTab({
                         )}
                         <div className="supporting tabular">
                           {entry.cycle_count == null ? "Cycles unknown" : `${entry.cycle_count} cycles`}
+                          {entry.weighted_ra != null ? ` · Ra ${entry.weighted_ra}` : ""}
                         </div>
                         <div className={entry.cell_disconnect_count ? "compare-issue tabular" : "supporting tabular"}>
                           {entry.cell_disconnect_count == null
