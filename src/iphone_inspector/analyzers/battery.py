@@ -91,6 +91,26 @@ class BatteryAssessment(BaseModel):
     lifetime_min_voltage_mv: int | None = None
     adapter_watts: float | None = None
     gas_gauge_firmware: str = ""
+    battery_serial: str = ""
+    lifetime_avg_temp_c: float | None = None
+    lifetime_max_charge_current_ma: int | None = None
+    lifetime_max_discharge_current_ma: int | None = None
+    lifetime_max_fcc_mah: int | None = None
+    lifetime_min_fcc_mah: int | None = None
+    lifetime_max_qmax_mah: int | None = None
+    lifetime_min_qmax_mah: int | None = None
+    weighted_ra: int | None = None
+    battery_health_metric: int | None = None
+    daily_max_soc: int | None = None
+    daily_min_soc: int | None = None
+    gauge_reset_count: int | None = None
+    charger_description: str = ""
+    charger_voltage_mv: int | None = None
+    charger_current_ma: int | None = None
+    is_wireless_charging: bool | None = None
+    slow_charging_reason: int | None = None
+    not_charging_reason: int | None = None
+    time_charging_thermally_limited_s: int | None = None
     findings: list[Finding] = Field(default_factory=list)
 
 
@@ -207,6 +227,34 @@ def _decode_temperature_c(value: Any) -> float | None:
     if abs(numeric) > 100:
         return round(numeric / 10.0, 2)
     return round(numeric, 2)
+
+
+def _decode_lifetime_temperature_c(value: Any) -> float | None:
+    """Decode LifetimeData temperature register, discarding uncalibrated glitch spikes."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        numeric = float(value)
+    elif isinstance(value, str):
+        try:
+            numeric = float(value.strip())
+        except ValueError:
+            return None
+    else:
+        return None
+
+    if 25000 <= numeric <= 36000:
+        temp_c = round(numeric / 100.0 - 273.15, 2)
+    elif 1000 <= abs(numeric) <= 9999:
+        temp_c = round(numeric / 100.0, 2)
+    elif 100 < abs(numeric) < 1000:
+        temp_c = round(numeric / 10.0, 2)
+    else:
+        temp_c = round(numeric, 2)
+
+    if temp_c < -40.0 or temp_c > 80.0:
+        return None
+    return temp_c
 
 
 def _decode_manufacture_date(value: Any) -> date | None:
@@ -330,27 +378,119 @@ def normalize_battery_payload(
         # LifetimeData TotalOperatingTime is reported in hours (occasionally minutes if huge).
         total_operating_hours = float(raw_op_time)
 
-    lifetime_max_temp_c = _decode_temperature_c(
+    lifetime_max_temp_c = _decode_lifetime_temperature_c(
         _lookup_value(candidates, "MaximumTemperature", "lifetime_max_temp_c")
     )
-    lifetime_min_temp_c = _decode_temperature_c(
+    lifetime_min_temp_c = _decode_lifetime_temperature_c(
         _lookup_value(candidates, "MinimumTemperature", "lifetime_min_temp_c")
     )
+    lifetime_avg_temp_c = _decode_lifetime_temperature_c(
+        _lookup_value(candidates, "AverageTemperature", "lifetime_avg_temp_c")
+    )
+    if (
+        lifetime_min_temp_c is not None
+        and lifetime_max_temp_c is not None
+        and lifetime_max_temp_c < lifetime_min_temp_c
+    ):
+        if lifetime_avg_temp_c is not None:
+            if lifetime_min_temp_c > lifetime_avg_temp_c:
+                lifetime_min_temp_c = None
+            if lifetime_max_temp_c < lifetime_avg_temp_c:
+                lifetime_max_temp_c = None
+        else:
+            lifetime_min_temp_c = None
+            lifetime_max_temp_c = None
+
     lifetime_max_voltage_mv = _decode_voltage_mv(
         _lookup_value(candidates, "MaximumPackVoltage", "lifetime_max_voltage_mv")
     )
     lifetime_min_voltage_mv = _decode_voltage_mv(
         _lookup_value(candidates, "MinimumPackVoltage", "lifetime_min_voltage_mv")
     )
+    lifetime_max_charge_current_ma = _decode_signed_amperage(
+        _lookup_value(candidates, "MaximumChargeCurrent", "lifetime_max_charge_current_ma")
+    )
+    lifetime_max_discharge_current_ma = _decode_signed_amperage(
+        _lookup_value(
+            candidates, "MaximumDischargeCurrent", "lifetime_max_discharge_current_ma"
+        )
+    )
+    lifetime_max_fcc_mah = _to_int(
+        _lookup_value(candidates, "MaximumFCC", "lifetime_max_fcc_mah")
+    )
+    lifetime_min_fcc_mah = _to_int(
+        _lookup_value(candidates, "MinimumFCC", "lifetime_min_fcc_mah")
+    )
+    lifetime_max_qmax_mah = _to_int(
+        _lookup_value(candidates, "MaximumQmax", "lifetime_max_qmax_mah")
+    )
+    lifetime_min_qmax_mah = _to_int(
+        _lookup_value(candidates, "MinimumQmax", "lifetime_min_qmax_mah")
+    )
+
+    weighted_ra_raw = _lookup_value(
+        candidates, "WeightedRa", "ChemicalWeightedRa", "weighted_ra"
+    )
+    if isinstance(weighted_ra_raw, (list, tuple)) and weighted_ra_raw:
+        weighted_ra = _to_int(weighted_ra_raw[0])
+    else:
+        weighted_ra = _to_int(weighted_ra_raw)
+
+    battery_health_metric = _to_int(
+        _lookup_value(candidates, "BatteryHealthMetric", "battery_health_metric")
+    )
+    daily_max_soc = _to_int(_lookup_value(candidates, "DailyMaxSoc", "daily_max_soc"))
+    daily_min_soc = _to_int(_lookup_value(candidates, "DailyMinSoc", "daily_min_soc"))
+    gauge_reset_count = _to_int(
+        _lookup_value(candidates, "GaugeResetCounter", "ResetCnt", "gauge_reset_count")
+    )
 
     adapter_watts: float | None = None
+    charger_description = ""
+    adapter_voltage_mv: int | None = None
+    is_wireless_charging: bool | None = _to_bool(raw.get("is_wireless_charging"))
     adapter_details = raw.get("AdapterDetails")
     if isinstance(adapter_details, Mapping):
         watts_raw = adapter_details.get("Watts")
         if isinstance(watts_raw, (int, float)) and not isinstance(watts_raw, bool):
             adapter_watts = round(float(watts_raw), 1)
+        desc_raw = adapter_details.get("Description")
+        if desc_raw is not None:
+            charger_description = str(desc_raw).strip()
+        adapter_voltage_mv = _decode_voltage_mv(adapter_details.get("AdapterVoltage"))
+        if is_wireless_charging is None:
+            is_wireless_charging = _to_bool(adapter_details.get("IsWireless"))
     if adapter_watts is None and isinstance(raw.get("adapter_watts"), (int, float)):
         adapter_watts = round(float(raw["adapter_watts"]), 1)
+    if not charger_description and isinstance(raw.get("charger_description"), str):
+        charger_description = raw["charger_description"].strip()
+
+    charger_data = raw.get("ChargerData")
+    charger_candidates: list[Mapping[str, Any]] = [raw]
+    if isinstance(charger_data, Mapping):
+        charger_candidates.insert(0, charger_data)
+    charger_voltage_mv = (
+        _decode_voltage_mv(
+            _lookup_value(charger_candidates, "ChargingVoltage", "charger_voltage_mv")
+        )
+        or adapter_voltage_mv
+    )
+    charger_current_ma = _decode_signed_amperage(
+        _lookup_value(charger_candidates, "ChargingCurrent", "charger_current_ma")
+    )
+    slow_charging_reason = _to_int(
+        _lookup_value(charger_candidates, "SlowChargingReason", "slow_charging_reason")
+    )
+    not_charging_reason = _to_int(
+        _lookup_value(charger_candidates, "NotChargingReason", "not_charging_reason")
+    )
+    time_charging_thermally_limited_s = _to_int(
+        _lookup_value(
+            charger_candidates,
+            "TimeChargingThermallyLimited",
+            "time_charging_thermally_limited_s",
+        )
+    )
 
     gg_fw_val = _lookup_value(candidates, "GasGaugeFirmwareVersion", "gas_gauge_firmware")
     gas_gauge_firmware = str(gg_fw_val).strip() if gg_fw_val is not None else ""
@@ -378,6 +518,25 @@ def normalize_battery_payload(
         lifetime_min_voltage_mv=lifetime_min_voltage_mv,
         adapter_watts=adapter_watts,
         gas_gauge_firmware=gas_gauge_firmware,
+        lifetime_avg_temp_c=lifetime_avg_temp_c,
+        lifetime_max_charge_current_ma=lifetime_max_charge_current_ma,
+        lifetime_max_discharge_current_ma=lifetime_max_discharge_current_ma,
+        lifetime_max_fcc_mah=lifetime_max_fcc_mah,
+        lifetime_min_fcc_mah=lifetime_min_fcc_mah,
+        lifetime_max_qmax_mah=lifetime_max_qmax_mah,
+        lifetime_min_qmax_mah=lifetime_min_qmax_mah,
+        weighted_ra=weighted_ra,
+        battery_health_metric=battery_health_metric,
+        daily_max_soc=daily_max_soc,
+        daily_min_soc=daily_min_soc,
+        gauge_reset_count=gauge_reset_count,
+        charger_description=charger_description,
+        charger_voltage_mv=charger_voltage_mv,
+        charger_current_ma=charger_current_ma,
+        is_wireless_charging=is_wireless_charging,
+        slow_charging_reason=slow_charging_reason,
+        not_charging_reason=not_charging_reason,
+        time_charging_thermally_limited_s=time_charging_thermally_limited_s,
         raw_source=sanitized_raw if isinstance(sanitized_raw, dict) else {},
         captured_at=captured_at or datetime.now(UTC),
     )
@@ -728,6 +887,36 @@ def analyze_battery(
                 )
             )
 
+    if telemetry.weighted_ra is not None and telemetry.weighted_ra >= 400:
+        findings.append(
+            Finding(
+                code="BATTERY_HIGH_INTERNAL_RESISTANCE",
+                module="M2",
+                severity=Severity.CAUTION,
+                title=f"Elevated cell internal resistance (WeightedRa: {telemetry.weighted_ra})",
+                detail=(
+                    "Battery gas-gauge WeightedRa impedance is >= 400, typical of aged cells "
+                    "prone to voltage sag under peak load or cold weather."
+                ),
+                evidence={"weighted_ra": telemetry.weighted_ra},
+            )
+        )
+
+    if telemetry.gauge_reset_count is not None and telemetry.gauge_reset_count > 0:
+        findings.append(
+            Finding(
+                code="BATTERY_GAUGE_RESETS_RECORDED",
+                module="M2",
+                severity=Severity.INFO,
+                title=f"Gas gauge reset counter = {telemetry.gauge_reset_count}",
+                detail=(
+                    "AppleSmartBattery recorded gas-gauge reset event(s). Correlate with cell "
+                    "disconnects and Settings vs Raw health gap."
+                ),
+                evidence={"gauge_reset_count": telemetry.gauge_reset_count},
+            )
+        )
+
     return BatteryAssessment(
         overall_severity=worst_severity(f.severity for f in findings),
         design_capacity_mah=design,
@@ -754,6 +943,26 @@ def analyze_battery(
         lifetime_min_voltage_mv=telemetry.lifetime_min_voltage_mv,
         adapter_watts=telemetry.adapter_watts,
         gas_gauge_firmware=telemetry.gas_gauge_firmware,
+        battery_serial=telemetry.serial,
+        lifetime_avg_temp_c=telemetry.lifetime_avg_temp_c,
+        lifetime_max_charge_current_ma=telemetry.lifetime_max_charge_current_ma,
+        lifetime_max_discharge_current_ma=telemetry.lifetime_max_discharge_current_ma,
+        lifetime_max_fcc_mah=telemetry.lifetime_max_fcc_mah,
+        lifetime_min_fcc_mah=telemetry.lifetime_min_fcc_mah,
+        lifetime_max_qmax_mah=telemetry.lifetime_max_qmax_mah,
+        lifetime_min_qmax_mah=telemetry.lifetime_min_qmax_mah,
+        weighted_ra=telemetry.weighted_ra,
+        battery_health_metric=telemetry.battery_health_metric,
+        daily_max_soc=telemetry.daily_max_soc,
+        daily_min_soc=telemetry.daily_min_soc,
+        gauge_reset_count=telemetry.gauge_reset_count,
+        charger_description=telemetry.charger_description,
+        charger_voltage_mv=telemetry.charger_voltage_mv,
+        charger_current_ma=telemetry.charger_current_ma,
+        is_wireless_charging=telemetry.is_wireless_charging,
+        slow_charging_reason=telemetry.slow_charging_reason,
+        not_charging_reason=telemetry.not_charging_reason,
+        time_charging_thermally_limited_s=telemetry.time_charging_thermally_limited_s,
         findings=findings,
     )
 

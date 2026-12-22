@@ -42,6 +42,8 @@ def test_api_enforces_token_on_all_routes(tmp_path: Path) -> None:
         ("POST", "/api/checklist/score", {"manual_statuses": {}}),
         ("POST", "/api/region/a-number", {"a_number": "A3293"}),
         ("POST", "/api/report/export", {"notes": "test"}),
+        ("POST", "/api/report/export-json", {"notes": "test"}),
+        ("POST", "/api/report/export-whole", {"notes": "test"}),
         ("POST", "/api/report/open", {"saved_path": "report.html", "action": "open"}),
         ("GET", "/api/history", None),
         ("POST", "/api/history/1-000000/load", None),
@@ -142,6 +144,7 @@ def test_api_happy_paths_and_report_export(tmp_path: Path) -> None:
         assert len(data_lines) == 3
         first_event = json.loads(data_lines[0].removeprefix("data:").strip())
         assert "voltage_mv" in first_event
+        assert "apple_raw_current_capacity_mah" in first_event
         assert "frozen_warning" in first_event
 
     with client.stream(
@@ -215,6 +218,70 @@ def test_api_happy_paths_and_report_export(tmp_path: Path) -> None:
     assert saved.exists()
     assert saved.resolve().is_relative_to(tmp_path.resolve())
     assert "<!DOCTYPE html>" in export_body["html"]
+
+    # 8a. Full AI-ready JSON export & confined open check
+    json_res = client.post(
+        "/api/report/export-json",
+        headers=_headers(),
+        json={
+            "notes": "AI audit bundle.",
+            "charge_test": {
+                "status": "Stopped",
+                "elapsed_sec": 420,
+                "sample_count": 420,
+                "start_soc_pct": 73,
+                "current_soc_pct": 79,
+                "edge_start_soc_pct": 74,
+                "edge_end_soc_pct": 79,
+                "edge_delta_soc_pct": 5,
+                "accumulated_mah": 165.0,
+                "accumulated_wh": 0.712,
+                "edge_accumulated_mah": 148.0,
+                "projected_pack_mah": 2960,
+                "projected_health_pct": 92.3,
+                "confidence": "medium",
+            },
+        },
+    )
+    assert json_res.status_code == 200
+    json_body = json_res.json()
+    assert json_body["filename"].endswith(".json")
+    saved_json = Path(json_body["saved_path"])
+    assert saved_json.exists()
+    assert saved_json.resolve().is_relative_to(tmp_path.resolve())
+    parsed_audit = json.loads(json_body["json_text"])
+    assert parsed_audit["schema_version"] == "1.5"
+    assert parsed_audit["charge_test"]["edge_delta_soc_pct"] == 5
+    assert "benchmark" in parsed_audit
+    assert parsed_audit["benchmark"]["metrics"]
+    assert "buyer_score" in parsed_audit
+    assert "session_comparison" in parsed_audit
+
+    open_json_res = client.post(
+        "/api/report/open",
+        headers=_headers(),
+        json={"saved_path": str(saved_json), "action": "reveal"},
+    )
+    assert open_json_res.status_code == 200
+
+    # 8a2. Unified Whole Session Export (HTML + AI JSON)
+    whole_res = client.post(
+        "/api/report/export-whole",
+        headers=_headers(),
+        json={"notes": "Whole batch final audit.", "save_to_disk": True},
+    )
+    assert whole_res.status_code == 200
+    whole_body = whole_res.json()
+    assert whole_body["html_filename"].startswith("whole-inspection-")
+    assert whole_body["json_filename"].startswith("whole-inspection-")
+    whole_html_path = Path(whole_body["html_saved_path"])
+    whole_json_path = Path(whole_body["json_saved_path"])
+    assert whole_html_path.exists()
+    assert whole_json_path.exists()
+    assert "Whole Session AI Cross-Audit Report" in whole_body["html"]
+    whole_parsed = json.loads(whole_body["json_text"])
+    assert "ai_audit_prompt" in whole_parsed
+    assert len(whole_parsed["session_comparison"]) >= 1
 
     traversal_res = client.post(
         "/api/report/open",

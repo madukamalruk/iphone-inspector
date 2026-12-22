@@ -30,6 +30,10 @@ from iphone_inspector.analyzers.battery import (
     detect_frozen_telemetry,
     evaluate_wh_check,
 )
+from iphone_inspector.analyzers.benchmark import (
+    OptimumBenchmarkResult,
+    evaluate_optimum_benchmark,
+)
 from iphone_inspector.analyzers.importers import (
     ImportedVerificationReport,
     correlate_import_with_snapshot,
@@ -48,13 +52,21 @@ from iphone_inspector.analyzers.scoring import (
 )
 from iphone_inspector.analyzers.security import SecurityAssessment, analyze_security
 from iphone_inspector.core.mock_provider import MockDeviceProvider
-from iphone_inspector.core.models import DeviceSnapshot, Finding, RawBatteryTelemetry
+from iphone_inspector.core.models import (
+    ChargeTestSummary,
+    DeviceSnapshot,
+    Finding,
+    RawBatteryTelemetry,
+)
 from iphone_inspector.core.provider import ReadOnlyDeviceProvider
 from iphone_inspector.core.usb_provider import check_windows_apple_usb_service
 from iphone_inspector.reporting.html_report import (
     OPEN_SOURCE_CREDITS,
     InspectionReportBundle,
+    build_json_audit_payload,
     export_html_report,
+    export_json_report,
+    export_whole_report,
     render_html_report,
 )
 
@@ -83,6 +95,7 @@ class ScanResponse(BaseModel):
     panic: PanicAssessment
     security: SecurityAssessment
     buyer_score: BuyerScoreResult
+    benchmark: OptimumBenchmarkResult | None = None
     imports: list[ImportedVerificationReport] = Field(default_factory=list)
 
 
@@ -104,6 +117,11 @@ class SessionComparisonEntry(BaseModel):
     cycle_count: int | None = None
     cell_disconnect_count: int | None = None
     total_operating_hours: float | None = None
+    weighted_ra: int | None = None
+    lifetime_max_temp_c: float | None = None
+    analytics_max_capacity_pct: float | None = None
+    analytics_cycle_count: int | None = None
+    benchmark_fit_pct: int | None = None
     panic_full_total: int = 0
     is_supervised: bool = False
     score: int
@@ -124,6 +142,7 @@ class _SessionRecord:
     correlation_findings: list[Finding]
     manual_statuses: dict[str, ChecklistStatus]
     score: BuyerScoreResult
+    benchmark: OptimumBenchmarkResult | None
     target_profile: Literal["any", "iphone16pro_256"]
 
 
@@ -203,10 +222,11 @@ class ChecklistScoreRequest(BaseModel):
 
 
 class ReportExportRequest(BaseModel):
-    """Request body for generating and saving a dated HTML/print-PDF report."""
+    """Request body for generating and saving a dated HTML/print-PDF or JSON report."""
 
     notes: str = ""
     save_to_disk: bool = True
+    charge_test: ChargeTestSummary | None = None
 
 
 class ReportExportResponse(BaseModel):
@@ -216,6 +236,27 @@ class ReportExportResponse(BaseModel):
     saved_path: str | None = None
     generated_at: datetime
     html: str
+
+
+class ReportJsonExportResponse(BaseModel):
+    """Exported machine-readable AI audit JSON bundle."""
+
+    filename: str
+    saved_path: str | None = None
+    generated_at: datetime
+    json_text: str
+
+
+class WholeReportExportResponse(BaseModel):
+    """Exported paired Whole Session HTML + AI JSON bundle."""
+
+    html_filename: str
+    html_saved_path: str | None = None
+    json_filename: str
+    json_saved_path: str | None = None
+    generated_at: datetime
+    html: str
+    json_text: str
 
 
 class ReportOpenRequest(BaseModel):
@@ -250,6 +291,7 @@ class InspectorService:
         self.correlation_findings: list[Finding] = []
         self.manual_statuses: dict[str, ChecklistStatus] = {}
         self.active_score: BuyerScoreResult | None = None
+        self.active_benchmark: OptimumBenchmarkResult | None = None
         self.active_target_profile: Literal["any", "iphone16pro_256"] = "any"
         self.active_history_id: str | None = None
         self._session_seq: int = 0
@@ -312,6 +354,23 @@ class InspectorService:
                 if self.active_battery
                 else None
             ),
+            weighted_ra=self.active_battery.weighted_ra if self.active_battery else None,
+            lifetime_max_temp_c=(
+                self.active_battery.lifetime_max_temp_c if self.active_battery else None
+            ),
+            analytics_max_capacity_pct=(
+                self.active_analytics_battery.latest.max_capacity_pct
+                if self.active_analytics_battery.latest is not None
+                else None
+            ),
+            analytics_cycle_count=(
+                self.active_analytics_battery.latest.cycle_count
+                if self.active_analytics_battery.latest is not None
+                else None
+            ),
+            benchmark_fit_pct=(
+                self.active_benchmark.fit_pct if self.active_benchmark else None
+            ),
             panic_full_total=self.active_panic.panic_full_total,
             is_supervised=self.active_region.is_supervised,
             score=self.active_score.score,
@@ -330,6 +389,7 @@ class InspectorService:
             correlation_findings=list(self.correlation_findings),
             manual_statuses=dict(self.manual_statuses),
             score=self.active_score,
+            benchmark=self.active_benchmark,
             target_profile=self.active_target_profile,
         )
         return entry, record
@@ -388,11 +448,11 @@ class InspectorService:
 
         entry, record = self._build_entry_and_record(entry_id)
         remaining.append(entry)
-        if len(remaining) > 25:
-            evicted = remaining[:-25]
+        if len(remaining) > 50:
+            evicted = remaining[:-50]
             for old in evicted:
                 self.session_records.pop(old.id, None)
-            remaining = remaining[-25:]
+            remaining = remaining[-50:]
 
         self.session_history = remaining
         self.session_records[entry_id] = record
@@ -404,11 +464,13 @@ class InspectorService:
             key=lambda e: (
                 _VERDICT_ORDER.get(e.verdict, 9),
                 -e.score,
+                -(e.benchmark_fit_pct if e.benchmark_fit_pct is not None else -1),
                 _TIER_ORDER.get(e.region_tier, 9),
                 e.panic_full_total,
                 -(e.real_battery_pct if e.real_battery_pct is not None else -1.0),
                 e.cycle_count if e.cycle_count is not None else 99999,
                 e.cell_disconnect_count if e.cell_disconnect_count is not None else 99,
+                e.weighted_ra if e.weighted_ra is not None else 9999,
             ),
         )
         return [
@@ -434,6 +496,7 @@ class InspectorService:
         self.correlation_findings = list(record.correlation_findings)
         self.manual_statuses = dict(record.manual_statuses)
         self.active_score = record.score
+        self.active_benchmark = record.benchmark
         self.active_target_profile = record.target_profile
         self.active_history_id = entry_id
         self._active_device_key = (
@@ -460,6 +523,7 @@ class InspectorService:
             panic=self.active_panic,
             security=self.active_security,
             buyer_score=self.active_score,
+            benchmark=self.active_benchmark,
             imports=list(self.active_imports),
         )
 
@@ -541,6 +605,14 @@ class InspectorService:
         self.active_imports = []
         self.correlation_findings = []
         self._recompute_score()
+        self.active_benchmark = evaluate_optimum_benchmark(
+            snapshot=snapshot,
+            region=region,
+            battery=battery,
+            panic=panic,
+            security=security,
+            target_profile=req.target_profile,
+        )
         self._record_session_entry()
         return self._build_scan_response()
 
@@ -561,6 +633,18 @@ class InspectorService:
             target_profile=self.active_target_profile,
         )
         self._recompute_score()
+        if (
+            self.active_panic is not None
+            and self.active_security is not None
+        ):
+            self.active_benchmark = evaluate_optimum_benchmark(
+                snapshot=self.active_snapshot,
+                region=self.active_region,
+                battery=self.active_battery,
+                panic=self.active_panic,
+                security=self.active_security,
+                target_profile=self.active_target_profile,
+            )
         self._sync_latest_history()
         return self._build_scan_response()
 
@@ -619,7 +703,7 @@ class InspectorService:
         self._sync_latest_history()
         return score
 
-    def export_report(self, req: ReportExportRequest) -> ReportExportResponse:
+    def _build_report_bundle(self, req: ReportExportRequest) -> InspectionReportBundle:
         if (
             self.active_snapshot is None
             or self.active_region is None
@@ -631,19 +715,24 @@ class InspectorService:
                 detail="Run a device scan before exporting an inspection report.",
             )
         score = self._recompute_score()
-        bundle = InspectionReportBundle(
+        return InspectionReportBundle(
             generated_at=datetime.now(UTC),
             snapshot=self.active_snapshot,
             region=self.active_region,
             battery=self.active_battery,
             analytics_battery=self.active_analytics_battery,
             wh_check=self.active_wh_check,
+            charge_test=req.charge_test,
+            benchmark=self.active_benchmark,
             panic=self.active_panic,
             security=self.active_security,
             buyer_score=score,
             imports=list(self.active_imports),
             notes=req.notes,
         )
+
+    def export_report(self, req: ReportExportRequest) -> ReportExportResponse:
+        bundle = self._build_report_bundle(req)
         html = render_html_report(bundle)
         saved_path_str: str | None = None
         if req.save_to_disk:
@@ -659,13 +748,57 @@ class InspectorService:
             html=html,
         )
 
+    def export_json_report(self, req: ReportExportRequest) -> ReportJsonExportResponse:
+        bundle = self._build_report_bundle(req)
+        payload = build_json_audit_payload(
+            bundle,
+            app_name=APP_NAME,
+            version=__version__,
+            correlation_findings=list(self.correlation_findings),
+            session_comparison=self.get_ranked_history(),
+        )
+        saved_path_str: str | None = None
+        if req.save_to_disk:
+            saved_path, json_text = export_json_report(
+                payload, bundle, output_dir=self.reports_dir
+            )
+            saved_path_str = str(saved_path)
+            filename = saved_path.name
+        else:
+            json_text = json.dumps(payload, indent=2, ensure_ascii=False)
+            filename = f"inspection-{bundle.generated_at.strftime('%Y%m%d-%H%M%S')}.json"
+        return ReportJsonExportResponse(
+            filename=filename,
+            saved_path=saved_path_str,
+            generated_at=bundle.generated_at,
+            json_text=json_text,
+        )
+
+    def export_whole_report(
+        self, req: ReportExportRequest
+    ) -> WholeReportExportResponse:
+        bundle = self._build_report_bundle(req)
+        result = export_whole_report(
+            bundle,
+            app_name=APP_NAME,
+            version=__version__,
+            correlation_findings=list(self.correlation_findings),
+            session_comparison=self.get_ranked_history(),
+            output_dir=self.reports_dir,
+            save_to_disk=req.save_to_disk,
+        )
+        return WholeReportExportResponse(**result)
+
     def open_saved_report(self, req: ReportOpenRequest) -> dict[str, str]:
         base_dir = self.reports_dir.resolve()
         target = Path(req.saved_path).resolve()
-        if not target.is_relative_to(base_dir) or target.suffix.lower() != ".html":
+        if not target.is_relative_to(base_dir) or target.suffix.lower() not in {
+            ".html",
+            ".json",
+        }:
             raise HTTPException(
                 status_code=403,
-                detail="Access restricted to HTML files inside the reports directory.",
+                detail="Access restricted to HTML/JSON report files inside the reports directory.",
             )
         if not target.is_file():
             raise HTTPException(status_code=404, detail="Saved report file not found.")
@@ -714,7 +847,11 @@ def _format_telemetry_event(
         "power_w": power_w,
         "temperature_c": telemetry.temperature_c,
         "state_of_charge_pct": telemetry.state_of_charge_pct,
+        "apple_raw_current_capacity_mah": telemetry.apple_raw_current_capacity_mah,
+        "nominal_charge_capacity_mah": telemetry.nominal_charge_capacity_mah,
+        "design_capacity_mah": telemetry.design_capacity_mah,
         "is_charging": telemetry.is_charging,
+        "external_connected": telemetry.external_connected,
         "frozen_warning": frozen.model_dump() if frozen is not None else None,
     }
 
@@ -868,6 +1005,20 @@ def build_api_router() -> APIRouter:
     ) -> ReportExportResponse:
         svc = _get_service(request)
         return svc.export_report(body)
+
+    @router.post("/report/export-json", response_model=ReportJsonExportResponse)
+    async def export_json(
+        request: Request, body: ReportExportRequest
+    ) -> ReportJsonExportResponse:
+        svc = _get_service(request)
+        return svc.export_json_report(body)
+
+    @router.post("/report/export-whole", response_model=WholeReportExportResponse)
+    async def export_whole(
+        request: Request, body: ReportExportRequest
+    ) -> WholeReportExportResponse:
+        svc = _get_service(request)
+        return svc.export_whole_report(body)
 
     @router.post("/report/open")
     async def open_report(

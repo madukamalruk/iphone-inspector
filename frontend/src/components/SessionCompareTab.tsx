@@ -1,13 +1,26 @@
 import { useState } from "react";
-import { FolderSearch, GitCompare, ListPlus, Trash2 } from "lucide-react";
+import { Download, ExternalLink, FolderOpen, FolderSearch, GitCompare, ListPlus, Trash2, Usb } from "lucide-react";
 import type { SessionComparisonEntry } from "../types";
 import { VerdictBadge } from "./Badge";
+import { InfoTip } from "./InfoTip";
 import { formatBatteryGap, formatBatteryPercent } from "./batteryEvidence";
 
 interface Props {
   mode: "usb" | "demo";
   entries: SessionComparisonEntry[];
   loadingShortlist?: boolean;
+  scanningUsb?: boolean;
+  hasActiveScan?: boolean;
+  exportingWhole?: boolean;
+  lastWholeReport?: {
+    html_filename: string;
+    html_saved_path: string | null;
+    json_filename: string;
+    json_saved_path: string | null;
+  } | null;
+  onScanUsbNow?: () => void;
+  onExportWholeReport?: () => void;
+  onOpenReport?: (savedPath: string, action?: "open" | "reveal") => void;
   onLoadEntry: (entryId: string) => Promise<void>;
   onLoadDemoShortlist?: () => Promise<void>;
   onClearHistory: () => Promise<void>;
@@ -28,18 +41,25 @@ export function SessionCompareTab({
   mode,
   entries,
   loadingShortlist = false,
+  scanningUsb = false,
+  hasActiveScan = false,
+  exportingWhole = false,
+  lastWholeReport = null,
+  onScanUsbNow,
+  onExportWholeReport,
+  onOpenReport,
   onLoadEntry,
   onLoadDemoShortlist,
   onClearHistory,
 }: Props) {
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [clearing, setClearing] = useState(false);
-  // API order already incorporates verdict, score and tie-breakers across both sources.
+  // API order already incorporates verdict, score, optimum benchmark fit, and wear tie-breakers.
   const candidates = entries.filter((entry) => entry.source_mode === mode);
   const leader = candidates[0];
   const runnerUp = candidates[1];
   const hasWinner = leader?.verdict === "BUY";
-  const busy = openingId !== null || loadingShortlist || clearing;
+  const busy = openingId !== null || loadingShortlist || clearing || scanningUsb;
 
   async function inspect(entryId: string) {
     setOpeningId(entryId);
@@ -79,8 +99,23 @@ export function SessionCompareTab({
         <h2 className="panel-title">
           <GitCompare size={17} aria-hidden="true" />
           {mode === "usb" ? "USB shortlist" : "Demo shortlist"} ({candidates.length})
+          <InfoTip
+            label="Shortlist ranking info"
+            text="Ranks any batch (2, 3, 5, 8+ phones) per mode by Verdict, Score, 2-Year Optimum Fit %, Region Tier, Panics, Battery %, Cycles, Disconnects, and Cell Impedance."
+          />
         </h2>
         <div className="toolbar-controls">
+          {mode === "usb" && onScanUsbNow && (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={busy}
+              onClick={onScanUsbNow}
+            >
+              <Usb size={14} aria-hidden="true" />
+              {scanningUsb ? "Scanning USB..." : "Scan Connected USB Phone"}
+            </button>
+          )}
           {mode === "demo" && onLoadDemoShortlist && (
             <button
               type="button"
@@ -103,6 +138,12 @@ export function SessionCompareTab({
               <Trash2 size={14} aria-hidden="true" /> Clear Session History
             </button>
           )}
+        </div>
+      </div>
+
+      <div className="banner banner-info" style={{ marginBottom: 12 }}>
+        <div>
+          <strong>Shop Triage Workflow (Any Batch Size):</strong> Plug in &amp; Scan each shop unit sequentially (2, 3, 5, 8+ phones) → pick #1 with the best 2-Yr Optimum Fit &amp; lowest internal wear → click <em>Inspect Full Report</em> to finish manual M5 checks (True Tone, Auto-Brightness, Camera Control, Action Button, Manual Analytics &amp; VPN).
         </div>
       </div>
 
@@ -140,6 +181,10 @@ export function SessionCompareTab({
                     {Math.abs(leader.score - runnerUp.score)} pts vs #2
                   </dd>
                 )}
+              </div>
+              <div>
+                <dt>Optimum Fit</dt>
+                <dd>{leader.benchmark_fit_pct != null ? `${leader.benchmark_fit_pct}%` : "—"}</dd>
               </div>
               <div>
                 <dt>BMS estimate</dt>
@@ -192,6 +237,9 @@ export function SessionCompareTab({
                         <div className="inline-metrics">
                           <VerdictBadge verdict={entry.verdict} />
                           <strong className="mono tabular">{entry.score}/100</strong>
+                          {entry.benchmark_fit_pct != null && (
+                            <span className="badge badge-INFO tabular">{entry.benchmark_fit_pct}% Fit</span>
+                          )}
                           {entry.is_supervised && <span className="badge badge-HARD_STOP">Supervised</span>}
                         </div>
                         {flags.length > 0 ? (
@@ -224,7 +272,14 @@ export function SessionCompareTab({
                         )}
                         <div className="supporting tabular">
                           {entry.cycle_count == null ? "Cycles unknown" : `${entry.cycle_count} cycles`}
+                          {entry.weighted_ra != null ? ` · Ra ${entry.weighted_ra}` : ""}
                         </div>
+                        {entry.analytics_max_capacity_pct != null && (
+                          <div className="supporting tabular">
+                            Analytics: {entry.analytics_max_capacity_pct}%
+                            {entry.analytics_cycle_count != null ? ` (${entry.analytics_cycle_count}c)` : ""}
+                          </div>
+                        )}
                         <div className={entry.cell_disconnect_count ? "compare-issue tabular" : "supporting tabular"}>
                           {entry.cell_disconnect_count == null
                             ? "Disconnects unknown"
@@ -246,6 +301,72 @@ export function SessionCompareTab({
           </div>
         </>
       )}
+
+      <div className="whole-export-panel">
+        <div className="panel-header" style={{ marginBottom: 0 }}>
+          <div>
+            <h3 className="panel-title">
+              Final Step — Export Whole AI Cross-Audit Report
+              <InfoTip
+                label="Whole report export info"
+                text="Exports BOTH a standalone Whole HTML report and a complete AI JSON bundle containing the entire ranked batch shortlist, 2-year optimum comparison, extended Analytics logs, 3uTools/iMazing imports, Charge Test, and an AI cross-verification prompt."
+              />
+            </h3>
+            <p className="supporting" style={{ marginTop: 4 }}>
+              Upload the saved HTML/JSON along with your 3uTools &amp; iMazing screenshots into any AI chat to detect single-tool spoofing and confirm your #1 pick.
+            </p>
+          </div>
+          <div className="toolbar-controls">
+            {onExportWholeReport && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={!hasActiveScan || exportingWhole}
+                onClick={onExportWholeReport}
+              >
+                <Download size={14} aria-hidden="true" />
+                {exportingWhole ? "Exporting Whole Report..." : "Export Whole Report (HTML + AI JSON)"}
+              </button>
+            )}
+            {lastWholeReport?.html_saved_path && onOpenReport && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => onOpenReport(lastWholeReport.html_saved_path!, "open")}
+              >
+                <ExternalLink size={13} /> Open Whole HTML
+              </button>
+            )}
+            {lastWholeReport?.json_saved_path && onOpenReport && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => onOpenReport(lastWholeReport.json_saved_path!, "reveal")}
+              >
+                <FolderOpen size={13} /> Reveal Whole JSON
+              </button>
+            )}
+          </div>
+        </div>
+        {(lastWholeReport?.html_saved_path || lastWholeReport?.json_saved_path) && (
+          <div className="banner banner-info">
+            <div>
+              {lastWholeReport.html_saved_path && (
+                <div>
+                  <strong>Whole HTML:</strong>{" "}
+                  <span className="mono">{lastWholeReport.html_saved_path}</span>
+                </div>
+              )}
+              {lastWholeReport.json_saved_path && (
+                <div>
+                  <strong>Whole AI JSON:</strong>{" "}
+                  <span className="mono">{lastWholeReport.json_saved_path}</span>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
     </section>
   );
 }

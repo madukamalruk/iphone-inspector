@@ -3,6 +3,27 @@ export type BuyerVerdict = "BUY" | "NEGOTIATE" | "WALK_AWAY";
 export type ChecklistStatus = "PASS" | "CAUTION" | "FAIL" | "PENDING" | "NA";
 export type RegionTier = "TIER_1_BEST" | "TIER_2_ACCEPTABLE" | "CAUTION_VERIFY" | "AVOID";
 export type TargetProfile = "any" | "iphone16pro_256";
+export type BenchmarkStatus = "OPTIMUM" | "ACCEPTABLE" | "BELOW" | "AVOID" | "UNKNOWN";
+export type RelativeVerdict = "ABOVE_OPTIMUM" | "MEETS_OPTIMUM" | "BELOW_OPTIMUM" | "AVOID";
+
+export interface BenchmarkMetricCheck {
+  id: string;
+  label: string;
+  target_label: string;
+  actual_label: string;
+  status: BenchmarkStatus;
+  score_weight: number;
+  earned_weight: number;
+  note: string;
+}
+
+export interface OptimumBenchmarkResult {
+  profile_name: string;
+  fit_pct: number;
+  relative_verdict: RelativeVerdict;
+  summary: string;
+  metrics: BenchmarkMetricCheck[];
+}
 
 export interface Finding {
   code: string;
@@ -37,6 +58,17 @@ export interface DeviceIdentity {
   sim_status: string;
   carrier_lock_hint: string;
   first_use_date: string | null;
+  hardware_model?: string;
+  hardware_platform?: string;
+  cpu_architecture?: string;
+  baseband_version?: string;
+  firmware_version?: string;
+  time_zone?: string;
+  carrier_name?: string;
+  password_protected?: boolean | null;
+  brick_state?: boolean | null;
+  total_data_capacity_bytes?: number | null;
+  total_data_available_bytes?: number | null;
 }
 
 export interface RawBatteryTelemetry {
@@ -61,6 +93,25 @@ export interface RawBatteryTelemetry {
   lifetime_min_voltage_mv?: number | null;
   adapter_watts?: number | null;
   gas_gauge_firmware?: string;
+  lifetime_avg_temp_c?: number | null;
+  lifetime_max_charge_current_ma?: number | null;
+  lifetime_max_discharge_current_ma?: number | null;
+  lifetime_max_fcc_mah?: number | null;
+  lifetime_min_fcc_mah?: number | null;
+  lifetime_max_qmax_mah?: number | null;
+  lifetime_min_qmax_mah?: number | null;
+  weighted_ra?: number | null;
+  battery_health_metric?: number | null;
+  daily_max_soc?: number | null;
+  daily_min_soc?: number | null;
+  gauge_reset_count?: number | null;
+  charger_description?: string;
+  charger_voltage_mv?: number | null;
+  charger_current_ma?: number | null;
+  is_wireless_charging?: boolean | null;
+  slow_charging_reason?: number | null;
+  not_charging_reason?: number | null;
+  time_charging_thermally_limited_s?: number | null;
   captured_at: string;
 }
 
@@ -141,6 +192,26 @@ export interface BatteryAssessment {
   lifetime_min_voltage_mv?: number | null;
   adapter_watts?: number | null;
   gas_gauge_firmware?: string;
+  battery_serial?: string;
+  lifetime_avg_temp_c?: number | null;
+  lifetime_max_charge_current_ma?: number | null;
+  lifetime_max_discharge_current_ma?: number | null;
+  lifetime_max_fcc_mah?: number | null;
+  lifetime_min_fcc_mah?: number | null;
+  lifetime_max_qmax_mah?: number | null;
+  lifetime_min_qmax_mah?: number | null;
+  weighted_ra?: number | null;
+  battery_health_metric?: number | null;
+  daily_max_soc?: number | null;
+  daily_min_soc?: number | null;
+  gauge_reset_count?: number | null;
+  charger_description?: string;
+  charger_voltage_mv?: number | null;
+  charger_current_ma?: number | null;
+  is_wireless_charging?: boolean | null;
+  slow_charging_reason?: number | null;
+  not_charging_reason?: number | null;
+  time_charging_thermally_limited_s?: number | null;
   findings: Finding[];
 }
 
@@ -158,6 +229,15 @@ export interface AnalyticsBatterySnapshot {
   min_temp_c: number | null;
   daily_max_soc: number | null;
   daily_min_soc: number | null;
+  minimum_fcc_mah?: number | null;
+  maximum_qmax_mah?: number | null;
+  minimum_qmax_mah?: number | null;
+  weighted_ra?: number | null;
+  total_operating_hours?: number | null;
+  min_pack_voltage_mv?: number | null;
+  max_pack_voltage_mv?: number | null;
+  thermal_events_count?: number;
+  unexpected_shutdowns_count?: number;
 }
 
 export interface AnalyticsBatteryAssessment {
@@ -298,6 +378,7 @@ export interface ScanResponse {
   panic: PanicAssessment;
   security: SecurityAssessment;
   buyer_score: BuyerScoreResult;
+  benchmark?: OptimumBenchmarkResult | null;
   imports: ImportedVerificationReport[];
 }
 
@@ -317,6 +398,11 @@ export interface SessionComparisonEntry {
   cycle_count: number | null;
   cell_disconnect_count: number | null;
   total_operating_hours: number | null;
+  weighted_ra?: number | null;
+  lifetime_max_temp_c?: number | null;
+  analytics_max_capacity_pct?: number | null;
+  analytics_cycle_count?: number | null;
+  benchmark_fit_pct?: number | null;
   panic_full_total: number;
   is_supervised: boolean;
   score: number;
@@ -346,8 +432,36 @@ export interface TelemetrySample {
   power_w: number | null;
   temperature_c: number | null;
   state_of_charge_pct: number | null;
+  apple_raw_current_capacity_mah?: number | null;
+  nominal_charge_capacity_mah?: number | null;
+  design_capacity_mah?: number | null;
   is_charging: boolean | null;
+  external_connected?: boolean | null;
   frozen_warning?: Finding | null;
+}
+
+export type ChargeTestConfidence = "none" | "low" | "medium" | "high";
+
+export interface ChargeTestSummary {
+  status: string;
+  elapsed_sec: number;
+  sample_count: number;
+  start_soc_pct: number | null;
+  current_soc_pct: number | null;
+  edge_start_soc_pct: number | null;
+  edge_end_soc_pct: number | null;
+  edge_delta_soc_pct: number | null;
+  accumulated_mah: number;
+  accumulated_wh: number;
+  edge_accumulated_mah: number;
+  raw_current_delta_mah: number | null;
+  projected_pack_mah: number | null;
+  projected_health_pct: number | null;
+  confidence: ChargeTestConfidence;
+  cv_taper_warning: boolean;
+  avg_power_w: number | null;
+  peak_temp_c: number | null;
+  interpretation: string;
 }
 
 export interface UsbServiceStatus {
@@ -387,6 +501,23 @@ export interface ReportExportResponse {
   saved_path: string | null;
   generated_at: string;
   html: string;
+}
+
+export interface ReportJsonExportResponse {
+  filename: string;
+  saved_path: string | null;
+  generated_at: string;
+  json_text: string;
+}
+
+export interface WholeReportExportResponse {
+  html_filename: string;
+  html_saved_path: string | null;
+  json_filename: string;
+  json_saved_path: string | null;
+  generated_at: string;
+  html: string;
+  json_text: string;
 }
 
 export interface CreditEntry {

@@ -8,6 +8,7 @@ from iphone_inspector.analyzers.region import evaluate_region_and_identity
 from iphone_inspector.analyzers.scoring import CHECKLIST_STAGES, compute_buyer_score
 from iphone_inspector.analyzers.security import analyze_security
 from iphone_inspector.core.mock_provider import MockDeviceProvider
+from iphone_inspector.core.models import ChargeTestSummary
 from iphone_inspector.reporting.html_report import (
     InspectionReportBundle,
     export_html_report,
@@ -67,6 +68,22 @@ async def _build_bundle(
         region=region,
         battery=battery,
         wh_check=wh_check,
+        charge_test=ChargeTestSummary(
+            status="Projection available",
+            elapsed_sec=320,
+            sample_count=320,
+            start_soc_pct=50,
+            current_soc_pct=56,
+            edge_start_soc_pct=51,
+            edge_end_soc_pct=56,
+            edge_delta_soc_pct=5,
+            accumulated_mah=180.0,
+            accumulated_wh=0.72,
+            edge_accumulated_mah=168.0,
+            projected_pack_mah=3360,
+            projected_health_pct=93.8,
+            confidence="medium",
+        ),
         panic=panic,
         security=security,
         buyer_score=buyer_score,
@@ -83,6 +100,8 @@ async def test_render_html_report_contents_and_print_css() -> None:
     assert "MOCKAU16PRO01" in html
     assert "350000000000019" in html
     assert "BUY" in html
+    assert "Timed USB Charge Test" in html
+    assert "MEDIUM" in html
     assert "@media print" in html
     assert "pymobiledevice3" in html
     assert "FastAPI" in html

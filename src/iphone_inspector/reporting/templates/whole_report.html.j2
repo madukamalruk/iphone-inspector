@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>iPhone Inspector — Whole Session AI Cross-Audit Report</title>
+  <style>
+    :root {
+      --bg: #f5f5f7;
+      --surface: #ffffff;
+      --border: #d0d7e2;
+      --text: #111827;
+      --muted: #4b5563;
+      --pass: #14532d;
+      --pass-bg: #dcfce7;
+      --info: #1e40af;
+      --info-bg: #dbeafe;
+      --caution: #78350f;
+      --caution-bg: #fef3c7;
+      --avoid: #7c2d12;
+      --avoid-bg: #ffedd5;
+      --hard-stop: #7f1d1d;
+      --hard-stop-bg: #fee2e2;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 24px; font-family: var(--sans); color: var(--text); background: var(--bg); line-height: 1.45; font-size: 13px; }
+    .container { max-width: 1020px; margin: 0 auto; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 28px; }
+    header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; border-bottom: 2px solid var(--text); padding-bottom: 14px; margin-bottom: 18px; }
+    h1 { margin: 0 0 4px 0; font-size: 20px; }
+    h2 { margin: 22px 0 10px 0; font-size: 14px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); border-bottom: 1px solid var(--border); padding-bottom: 4px; }
+    .subtitle { color: var(--muted); font-size: 12px; }
+    .mono { font-family: var(--mono); font-size: 12px; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-weight: 700; font-size: 11px; text-transform: uppercase; }
+    .badge-PASS, .badge-BUY { background: var(--pass-bg); color: var(--pass); }
+    .badge-INFO { background: var(--info-bg); color: var(--info); }
+    .badge-CAUTION, .badge-NEGOTIATE { background: var(--caution-bg); color: var(--caution); }
+    .badge-AVOID { background: var(--avoid-bg); color: var(--avoid); }
+    .badge-HARD_STOP, .badge-WALK_AWAY, .badge-FAIL { background: var(--hard-stop-bg); color: var(--hard-stop); }
+    .badge-PENDING, .badge-NA { background: #e2e8f0; color: #334155; }
+    .prompt-box { background: #eff6ff; border: 1px solid #93c5fd; border-left: 4px solid #005bb5; border-radius: 8px; padding: 12px 14px; white-space: pre-wrap; font-size: 12.5px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12px; }
+    th, td { border: 1px solid var(--border); padding: 6px 8px; text-align: left; vertical-align: top; }
+    th { background: #f8fafc; font-weight: 700; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 18px; }
+    .kv { display: flex; justify-content: space-between; border-bottom: 1px dashed #e2e8f0; padding: 4px 0; gap: 10px; }
+    .kv-label { color: var(--muted); font-weight: 600; }
+    .section { break-inside: avoid; }
+    @page { size: A4; margin: 12mm; }
+    @media print { body { background: #ffffff; padding: 0; } .container { border: none; padding: 0; max-width: none; } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>iPhone Inspector — Whole Session AI Cross-Audit Report</h1>
+        <div class="subtitle">
+          Generated: <span class="mono">{{ bundle.generated_at.isoformat() }}</span> |
+          Mode: <span class="mono">{{ bundle.snapshot.source_mode | upper }}</span> |
+          Active Device: <strong>{{ bundle.region.product_family }}</strong> (<span class="mono">{{ bundle.snapshot.identity.serial_number or "Unknown Serial" }}</span>)
+        </div>
+      </div>
+      <div>
+        <span class="badge badge-{{ bundle.buyer_score.verdict }}">{{ bundle.buyer_score.verdict }} · {{ bundle.buyer_score.score }}/100</span>
+      </div>
+    </header>
+
+    <section class="section">
+      <h2>1. AI Cross-Verification Prompt (Attach With 3uTools / iMazing Screenshots)</h2>
+      <div class="prompt-box">{{ ai_prompt }}</div>
+    </section>
+
+    <section class="section">
+      <h2>2. Complete Ranked Batch Comparison ({{ session_comparison | length }} Scanned Phone(s))</h2>
+      {% if session_comparison %}
+      <table>
+        <thead>
+          <tr><th>#</th><th>Device &amp; Mode</th><th>Serial</th><th>Region &amp; Storage</th><th>BMS vs Analytics Health</th><th>Optimum Fit</th><th>Panics / Ra</th><th>Verdict</th></tr>
+        </thead>
+        <tbody>
+          {% for row in session_comparison %}
+          <tr>
+            <td class="mono">#{{ row.rank }}</td>
+            <td><strong>{{ row.product_family }}</strong> ({{ row.source_mode | upper }})</td>
+            <td class="mono">{{ row.serial_number or "N/A" }}</td>
+            <td class="mono">{{ row.region_code or "N/A" }} ({{ row.a_number or "?" }}) · {{ row.storage_tier_gb or "?" }} GB</td>
+            <td class="mono">BMS {{ row.real_battery_pct if row.real_battery_pct is not none else "?" }}% ({{ row.cycle_count if row.cycle_count is not none else "?" }}c) / Analytics {{ row.analytics_max_capacity_pct if row.analytics_max_capacity_pct is not none else "—" }}%</td>
+            <td class="mono">{{ row.benchmark_fit_pct if row.benchmark_fit_pct is not none else "—" }}%</td>
+            <td class="mono">{{ row.panic_full_total }} panics · Ra {{ row.weighted_ra if row.weighted_ra is not none else "—" }}</td>
+            <td><span class="badge badge-{{ row.verdict }}">{{ row.verdict }} ({{ row.score }})</span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p>No comparison shortlist entries recorded.</p>
+      {% endif %}
+    </section>
+
+    {% if bundle.benchmark %}
+    <section class="section">
+      <h2>3. Active Device vs ~2-Year Used Optimum Benchmark ({{ bundle.benchmark.fit_pct }}% Fit)</h2>
+      <table>
+        <thead><tr><th>Criterion</th><th>Target</th><th>This Phone</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for m in bundle.benchmark.metrics %}
+          <tr>
+            <td><strong>{{ m.label }}</strong><div class="subtitle">{{ m.note }}</div></td>
+            <td class="mono">{{ m.target_label }}</td>
+            <td class="mono">{{ m.actual_label }}</td>
+            <td><span class="badge badge-{{ 'PASS' if m.status == 'OPTIMUM' else ('INFO' if m.status == 'ACCEPTABLE' else ('CAUTION' if m.status == 'BELOW' else ('PENDING' if m.status == 'UNKNOWN' else 'AVOID'))) }}">{{ m.status }}</span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+    {% endif %}
+
+    <section class="section">
+      <h2>4. Deep iOS Analytics Forensics &amp; Live BMS Cross-Check</h2>
+      {% if bundle.analytics_battery and bundle.analytics_battery.history %}
+      <table>
+        <thead><tr><th>Analytics Log</th><th>Date</th><th>Health %</th><th>Cycles</th><th>Nominal / FCC (Min–Max)</th><th>WeightedRa / OpTime</th><th>Temp Avg/Max</th><th>Shutdowns / Thermal</th></tr></thead>
+        <tbody>
+          {% for row in bundle.analytics_battery.history %}
+          <tr>
+            <td class="mono">{{ row.filename }}</td>
+            <td class="mono">{{ row.log_date or "N/A" }}</td>
+            <td class="mono">{{ row.max_capacity_pct if row.max_capacity_pct is not none else "N/A" }}%</td>
+            <td class="mono">{{ row.cycle_count if row.cycle_count is not none else "N/A" }}</td>
+            <td class="mono">{{ row.nominal_charge_capacity_mah or "—" }} / {{ row.minimum_fcc_mah or "—" }}–{{ row.maximum_fcc_mah or "—" }}</td>
+            <td class="mono">Ra {{ row.weighted_ra if row.weighted_ra is not none else "—" }} · {{ row.total_operating_hours ~ " h" if row.total_operating_hours is not none else "—" }}</td>
+            <td class="mono">{{ row.avg_temp_c if row.avg_temp_c is not none else "—" }} / {{ row.max_temp_c if row.max_temp_c is not none else "—" }} °C</td>
+            <td class="mono">{{ row.unexpected_shutdowns_count }} / {{ row.thermal_events_count }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p>No Analytics-*.ips battery telemetry logs pulled or imported yet.</p>
+      {% endif %}
+    </section>
+
+    <section class="section">
+      <h2>5. Imported External Reports (3uTools / iMazing / .ips) &amp; Cross-Tool Mismatches</h2>
+      {% if bundle.imports %}
+      <table>
+        <thead><tr><th>File</th><th>Format</th><th>Serial</th><th>Score</th><th>Battery / Cycles</th><th>Changed Parts</th><th>Severity</th></tr></thead>
+        <tbody>
+          {% for imp in bundle.imports %}
+          <tr>
+            <td class="mono">{{ imp.filename }}</td>
+            <td class="mono">{{ imp.source_format }}</td>
+            <td class="mono">{{ imp.serial_number or "N/A" }}</td>
+            <td class="mono">{{ imp.verification_score if imp.verification_score is not none else "N/A" }}</td>
+            <td class="mono">{{ imp.battery_health_pct ~ "%" if imp.battery_health_pct is not none else "—" }} / {{ imp.cycle_count if imp.cycle_count is not none else "—" }}c</td>
+            <td>{{ imp.changed_parts | join(", ") if imp.changed_parts else "None" }}</td>
+            <td><span class="badge badge-{{ imp.overall_severity }}">{{ imp.overall_severity }}</span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p>No 3uTools or iMazing exports imported into this session.</p>
+      {% endif %}
+    </section>
+
+    {% if bundle.charge_test and bundle.charge_test.sample_count > 0 %}
+    <section class="section">
+      <h2>6. Timed USB Charge Test</h2>
+      <div class="kv">
+        <span class="kv-label">Status ({{ bundle.charge_test.elapsed_sec }}s · {{ bundle.charge_test.confidence | upper }})</span>
+        <span class="mono">SoC {{ bundle.charge_test.start_soc_pct }}%→{{ bundle.charge_test.current_soc_pct }}% | Edge Δ{{ bundle.charge_test.edge_delta_soc_pct if bundle.charge_test.edge_delta_soc_pct is not none else 0 }}% | Intake {{ bundle.charge_test.accumulated_mah | round(1) }} mAh / {{ bundle.charge_test.accumulated_wh | round(3) }} Wh | Proj {{ bundle.charge_test.projected_health_pct ~ "%" if bundle.charge_test.projected_health_pct is not none else "N/A" }}</span>
+      </div>
+    </section>
+    {% endif %}
+
+    <section class="section">
+      <h2>7. All Diagnostic Findings &amp; Manual M5 Checklist</h2>
+      <table>
+        <thead><tr><th>Module</th><th>Severity</th><th>Code</th><th>Summary</th></tr></thead>
+        <tbody>
+          {% for f in bundle.buyer_score.findings %}
+          <tr>
+            <td class="mono">{{ f.module }}</td>
+            <td><span class="badge badge-{{ f.severity }}">{{ f.severity }}</span></td>
+            <td class="mono">{{ f.code }}</td>
+            <td><strong>{{ f.title }}</strong><div class="subtitle">{{ f.detail }}</div></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% if bundle.notes %}
+      <div class="prompt-box" style="margin-top: 12px; background: #f8fafc; border-color: var(--border); border-left-color: #475569;"><strong>Inspector Notes:</strong> {{ bundle.notes }}</div>
+      {% endif %}
+    </section>
+  </div>
+</body>
+</html>

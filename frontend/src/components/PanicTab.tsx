@@ -6,6 +6,7 @@ import type {
   RawCrashLog,
 } from "../types";
 import { SeverityBadge } from "./Badge";
+import { InfoTip } from "./InfoTip";
 
 interface Props {
   panic: PanicAssessment;
@@ -19,10 +20,14 @@ export function PanicTab({ panic, analyticsLogs = [], analyticsBattery }: Props)
 
   return (
     <>
-      <div className="panel">
+      <div className="panel priority-card">
         <div className="panel-header">
           <h2 className="panel-title">
             <FileWarning size={16} /> M3 Kernel Panic &amp; Reset Log Decoder
+            <InfoTip
+              label="M3 Kernel Panic info"
+              text="Pulls .ips logs read-only (erase=False). panic-full logs indicate motherboard, power IC, sensor flex, or NAND/thermal hardware faults; JetsamEvent logs are normal app memory kills."
+            />
           </h2>
           <div className="toolbar-controls">
             <span className="badge badge-PASS">
@@ -38,7 +43,13 @@ export function PanicTab({ panic, analyticsLogs = [], analyticsBattery }: Props)
             <div className="stat-value">{panic.verdict_label}</div>
           </div>
           <div className="stat-tile">
-            <div className="stat-tile-head">Total panic-full</div>
+            <div className="stat-tile-head">
+              Total panic-full{" "}
+              <InfoTip
+                label="panic-full info"
+                text="Any recent panic-full kernel crash warrants walking away unless verified harmless; zero panic-full is expected on healthy phones."
+              />
+            </div>
             <div className="stat-value tabular">{panic.panic_full_total}</div>
           </div>
           <div className="stat-tile">
@@ -48,7 +59,13 @@ export function PanicTab({ panic, analyticsLogs = [], analyticsBattery }: Props)
             </div>
           </div>
           <div className="stat-tile">
-            <div className="stat-tile-head">Reset / Jetsam</div>
+            <div className="stat-tile-head">
+              Reset / Jetsam{" "}
+              <InfoTip
+                label="Reset & Jetsam info"
+                text="ResetCounter logs track unexpected reboots; JetsamEvent logs are benign low-RAM background app terminations on iOS."
+              />
+            </div>
             <div className="stat-value tabular mono">
               {panic.reset_counter_count} / {panic.jetsam_count}
             </div>

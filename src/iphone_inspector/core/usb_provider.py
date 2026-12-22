@@ -200,13 +200,24 @@ class UsbDeviceProvider:
         values: Mapping[str, Any] = raw_values if isinstance(raw_values, Mapping) else {}
 
         disk_bytes = _int_or_none(values.get("TotalDiskCapacity"))
-        if disk_bytes is None:
+        data_capacity_bytes = _int_or_none(values.get("TotalDataCapacity"))
+        data_available_bytes = _int_or_none(values.get("TotalDataAvailable"))
+        if disk_bytes is None or data_capacity_bytes is None or data_available_bytes is None:
             try:
                 disk_domain = await client.get_value(domain="com.apple.disk_usage")
                 if isinstance(disk_domain, Mapping):
-                    disk_bytes = _int_or_none(disk_domain.get("TotalDiskCapacity"))
+                    if disk_bytes is None:
+                        disk_bytes = _int_or_none(disk_domain.get("TotalDiskCapacity"))
+                    if data_capacity_bytes is None:
+                        data_capacity_bytes = _int_or_none(
+                            disk_domain.get("TotalDataCapacity")
+                        )
+                    if data_available_bytes is None:
+                        data_available_bytes = _int_or_none(
+                            disk_domain.get("TotalDataAvailable")
+                        )
             except Exception:
-                disk_bytes = None
+                pass
 
         from iphone_inspector.analyzers.region import _PRODUCT_FAMILY_MAP
 
@@ -217,6 +228,21 @@ class UsbDeviceProvider:
         marketing_name = _str_or_empty(values.get("MarketingName")) or _PRODUCT_FAMILY_MAP.get(
             product_type, ""
         )
+
+        carrier_name = ""
+        carrier_bundles = values.get("CarrierBundleInfoArray")
+        if isinstance(carrier_bundles, list):
+            for entry in carrier_bundles:
+                if isinstance(entry, Mapping):
+                    cf_id = _str_or_empty(entry.get("CFBundleIdentifier"))
+                    if cf_id:
+                        carrier_name = cf_id.removeprefix("com.apple.")
+                        break
+
+        raw_pw = values.get("PasswordProtected")
+        password_protected = bool(raw_pw) if isinstance(raw_pw, bool) else None
+        raw_brick = values.get("BrickState")
+        brick_state = bool(raw_brick) if isinstance(raw_brick, bool) else None
 
         return DeviceIdentity(
             udid=_str_or_empty(values.get("UniqueDeviceID")) or fallback_udid,
@@ -243,6 +269,17 @@ class UsbDeviceProvider:
             ),
             sim_status=_str_or_empty(values.get("SIMStatus")),
             carrier_lock_hint=_derive_carrier_lock_hint(values),
+            hardware_model=_str_or_empty(values.get("HardwareModel")),
+            hardware_platform=_str_or_empty(values.get("HardwarePlatform")),
+            cpu_architecture=_str_or_empty(values.get("CPUArchitecture")),
+            baseband_version=_str_or_empty(values.get("BasebandVersion")),
+            firmware_version=_str_or_empty(values.get("FirmwareVersion")),
+            time_zone=_str_or_empty(values.get("TimeZone")),
+            carrier_name=carrier_name,
+            password_protected=password_protected,
+            brick_state=brick_state,
+            total_data_capacity_bytes=data_capacity_bytes,
+            total_data_available_bytes=data_available_bytes,
         )
 
     async def _read_battery(self, client: Any) -> RawBatteryTelemetry:
@@ -290,7 +327,7 @@ class UsbDeviceProvider:
                 ls_fn: Any = getattr(crash_mgr, "ls", None)
                 if ls_fn is not None and callable(ls_fn):
                     try:
-                        maybe_entries: Any = ls_fn("/", depth=2)
+                        maybe_entries: Any = ls_fn("/", depth=3)
                         entries: Any = (
                             await maybe_entries
                             if inspect.isawaitable(maybe_entries)

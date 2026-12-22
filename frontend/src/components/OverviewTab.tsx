@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
-import { AlertOctagon, Copy, Download, ExternalLink, FolderOpen, GitCompare } from "lucide-react";
-import type { ScanResponse, Severity } from "../types";
+import { AlertOctagon, CheckCircle2, Copy, Download, ExternalLink, FileJson, FolderOpen, GitCompare } from "lucide-react";
+import type { BenchmarkStatus, RelativeVerdict, ScanResponse, Severity } from "../types";
 import { SeverityBadge, VerdictBadge } from "./Badge";
+import { InfoTip } from "./InfoTip";
 import { batteryClaimLabel, formatBatteryGap, formatBatteryPercent } from "./batteryEvidence";
 
 interface Props {
@@ -10,9 +11,12 @@ interface Props {
     tab: "identity" | "battery" | "panic" | "security" | "checklist" | "compare",
   ) => void;
   onExportReport: () => void;
+  onExportJson: () => void;
   exporting: boolean;
+  exportingJson: boolean;
   lastExportedReport: { filename: string; saved_path: string | null } | null;
-  onOpenReport: (savedPath: string) => void;
+  lastExportedJson: { filename: string; saved_path: string | null } | null;
+  onOpenReport: (savedPath: string, action?: "open" | "reveal") => void;
   onNotify: (message: string) => void;
 }
 
@@ -56,16 +60,34 @@ function copyFallback(text: string): boolean {
   return ok;
 }
 
+const BENCHMARK_BADGE: Record<BenchmarkStatus, { label: string; cls: string }> = {
+  OPTIMUM: { label: "Optimum", cls: "badge-PASS" },
+  ACCEPTABLE: { label: "Acceptable", cls: "badge-INFO" },
+  BELOW: { label: "Below Target", cls: "badge-CAUTION" },
+  AVOID: { label: "Avoid", cls: "badge-AVOID" },
+  UNKNOWN: { label: "Unknown", cls: "badge-PENDING" },
+};
+
+const RELATIVE_VERDICT_BADGE: Record<RelativeVerdict, { label: string; cls: string }> = {
+  ABOVE_OPTIMUM: { label: "Above 2-Yr Optimum", cls: "badge-PASS" },
+  MEETS_OPTIMUM: { label: "Meets 2-Yr Optimum", cls: "badge-PASS" },
+  BELOW_OPTIMUM: { label: "Below 2-Yr Optimum", cls: "badge-CAUTION" },
+  AVOID: { label: "Avoid Target", cls: "badge-AVOID" },
+};
+
 export function OverviewTab({
   scan,
   onNavigateTab,
   onExportReport,
+  onExportJson,
   exporting,
+  exportingJson,
   lastExportedReport,
+  lastExportedJson,
   onOpenReport,
   onNotify,
 }: Props) {
-  const { buyer_score, region, battery, analytics_battery, panic, security, snapshot } = scan;
+  const { buyer_score, benchmark, region, battery, analytics_battery, panic, security, snapshot } = scan;
   const [selectedFilter, setSelectedFilter] = useState<"all" | "warnings" | null>(null);
 
   const ordered = useMemo(
@@ -123,10 +145,16 @@ export function OverviewTab({
         </div>
       )}
 
-      <section className="panel overview-brief">
+      <section className="panel overview-brief priority-card">
         <div className="overview-decision">
           <div className="overview-scoreline">
-            <h2 className="panel-title">Buyer Score</h2>
+            <h2 className="panel-title">
+              Buyer Score
+              <InfoTip
+                label="Buyer Score info"
+                text="Weighted 0-100 score across M1-M4 automatic diagnostics plus 9 manual physical checks (True Tone, Face ID, cameras, live erase). Any HARD STOP forces WALK_AWAY."
+              />
+            </h2>
             <strong className="readout mono tabular">{buyer_score.score}<small>/100</small></strong>
             <VerdictBadge verdict={buyer_score.verdict} />
           </div>
@@ -177,6 +205,55 @@ export function OverviewTab({
           </button>
         </div>
       </section>
+
+      {benchmark && (
+        <section className="panel benchmark-card">
+          <div className="panel-header">
+            <div>
+              <h2 className="panel-title">
+                <CheckCircle2 size={16} aria-hidden="true" /> {benchmark.profile_name}
+                <InfoTip
+                  label="2-Year Optimum Benchmark info"
+                  text="Compares this used phone against realistic ~2-year used expectations (AU/SG/NZ/UK/EU/JP/KR green, >=85–88% BMS battery, <=450 cycles, <=250 impedance, <=45 C peak temp, 0 disconnects/panics) rather than unfair 100% brand-new specs."
+                />
+              </h2>
+              <p className="supporting" style={{ marginTop: 4 }}>{benchmark.summary}</p>
+            </div>
+            <div className="toolbar-controls">
+              <strong className="mono tabular benchmark-fit-readout">{benchmark.fit_pct}% Fit</strong>
+              <span className={`badge ${RELATIVE_VERDICT_BADGE[benchmark.relative_verdict].cls}`}>
+                {RELATIVE_VERDICT_BADGE[benchmark.relative_verdict].label}
+              </span>
+            </div>
+          </div>
+
+          <div className="benchmark-bar-track" aria-hidden="true">
+            <div
+              className={`benchmark-bar-fill benchmark-bar-${benchmark.relative_verdict}`}
+              style={{ width: `${Math.max(4, Math.min(100, benchmark.fit_pct))}%` }}
+            />
+          </div>
+
+          <div className="benchmark-grid">
+            {benchmark.metrics.map((metric) => {
+              const badge = BENCHMARK_BADGE[metric.status];
+              return (
+                <div key={metric.id} className="benchmark-metric-row">
+                  <div className="benchmark-metric-top">
+                    <span className="benchmark-metric-label">{metric.label}</span>
+                    <span className={`badge ${badge.cls}`}>{badge.label}</span>
+                  </div>
+                  <div className="benchmark-metric-vals mono">
+                    <strong>{metric.actual_label}</strong>
+                    <span className="supporting">Target: {metric.target_label}</span>
+                  </div>
+                  <div className="supporting">{metric.note}</div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {snapshot.warnings.length > 0 && (
         <div className="banner banner-caution">
@@ -273,13 +350,26 @@ export function OverviewTab({
           <button type="button" className="btn btn-sm" onClick={onExportReport} disabled={exporting}>
             <Download size={14} /> {exporting ? "Exporting..." : "Export HTML Report"}
           </button>
+          <button type="button" className="btn btn-sm btn-primary" onClick={onExportJson} disabled={exportingJson}>
+            <FileJson size={14} /> {exportingJson ? "Exporting JSON..." : "Export AI Audit JSON"}
+          </button>
           {lastExportedReport?.saved_path && (
             <button
               type="button"
               className="btn btn-sm"
-              onClick={() => onOpenReport(lastExportedReport.saved_path!)}
+              onClick={() => onOpenReport(lastExportedReport.saved_path!, "open")}
             >
-              <FolderOpen size={13} /> Open Saved Report
+              <FolderOpen size={13} /> Open HTML
+            </button>
+          )}
+          {lastExportedJson?.saved_path && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => onOpenReport(lastExportedJson.saved_path!, "reveal")}
+              title={lastExportedJson.saved_path}
+            >
+              <FolderOpen size={13} /> Reveal JSON
             </button>
           )}
         </div>

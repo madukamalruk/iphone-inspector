@@ -161,6 +161,34 @@
 
 ---
 
+### Slice 14 — v1.5 Real-Hardware Telemetry Fixes, Persistent Edge-to-Edge Charge Test, Hover InfoTips & AI Audit Export (`~45 min`)
+- **Goal:** Fix real iPhone 13 telemetry bugs discovered over live USB (`LifetimeData` glitch spike inversion, iOS hardware/storage/baseband/charger extraction, iPhone 13 color map), lift Charge Test state to persist across tab switches with edge-to-edge SoC integration + accuracy guidance, add accessible `ⓘ` InfoTips + priority highlighting, and export complete AI-ready JSON (`POST /api/report/export-json`) + HTML reports.
+- **Tasks:**
+  - [x] Extend `models.py`, `battery.py`, `usb_provider.py`, and `region.py` with `_decode_lifetime_temperature_c` glitch filtering, rich `BatteryData`/`ChargerData`/`WeightedRa` registers, `com.apple.disk_usage` free/capacity data, hardware/baseband/carrier fields, `ChargeTestSummary`, and iPhone 13 color names.
+  - [x] Add `apple_raw_current_capacity_mah` SSE streaming, `POST /api/report/export-json`, Charge Test embedding in `report.html.j2`, and `.json`/`.html` path-confined opening (`routes.py`, `html_report.py`).
+  - [x] Lift `useChargeTest` hook into `App.tsx` with persistent sidebar live pill + edge-to-edge SoC projection, add `<InfoTip>` tooltips + `priority-card` styling across all modules, and add "Export AI Audit JSON" buttons.
+  - [x] Verify `ruff`, `pyright`, `pytest` (`106` passed), `tsc --noEmit`, `vite build`, live connected iPhone 13 USB end-to-end audit (`D17AP`, `97.7%` capacity, `WeightedRa=166`, `life_max_t=null`), live Browser QA (Charge Test persistence + InfoTip positioning), rebuilt `.exe`, and local commit on `main`.
+
+---
+
+### Slice 15 — v1.6 Realistic 2-Year Optimum Benchmark, Arbitrary-Count Shop Batch Compare, 16 Pro Checklist & Apple UI Polish (`~35 min`)
+- **Goal:** Benchmark any inspected iPhone against realistic ~2-year used targets (`>=85–88%` BMS health, `<=450` cycles, `<=250` WeightedRa, `<=45 °C` peak temp, `0` disconnects/panics, AU/SG/NZ/UK/EU/JP/KR green), support arbitrary shop batch sizes (`50` history slots + direct Compare USB scan), update M5 manual stages for iPhone 16 Pro physical checks, and apply Apple-grade translucent/hairline UI polish.
+- **Tasks:**
+  - [x] Create `benchmark.py` (`evaluate_optimum_benchmark`), update `scoring.py` stages (`Auto-Brightness`, `Manual Analytics & VPN`, `Camera Control & Action Button`), extend `routes.py` + `html_report.py` + `report.html.j2`, and expand `session_history` capacity to `50` with `benchmark_fit_pct` and `weighted_ra` ranking tie-breakers.
+  - [x] Render the **2-Year Used Optimum Benchmark** card on `OverviewTab.tsx`, shop batch triage + direct USB scan on `SessionCompareTab.tsx`, and Apple-grade frosted topbar + elevated card styling in `styles.css`.
+  - [x] Verify `tests/test_benchmark.py` + full suite (`113` passed, `ruff` 0, `pyright` 0, `tsc` 0, `vite build` 0), Browser QA (`1280×800` & `640×600`, `0` errors), rebuilt `iPhoneInspector.exe` `--demo --smoke-test`, and local commit on `main`.
+
+---
+
+### Slice 16 — v1.7 Deep iOS Analytics Forensics, Step-by-Step Guided Flow & Whole Session AI Export (`~30 min`)
+- **Goal:** Extract extended `Analytics-*.ips` hardware/battery forensics beyond panic logs (`MinimumFCC`, `MaximumQmax`/`MinimumQmax`, `WeightedRa`, `TotalOperatingTime`, pack voltage bounds, unexpected shutdowns, thermal mitigations, and nested `/Retired` USB log discovery), display them in M2 & Compare, add a 7-step guided footer (`Overview -> Compare`), and add unified `Export Whole Report (HTML + AI JSON)` inside Compare.
+- **Tasks:**
+  - [x] Extend `AnalyticsBatterySnapshot` (`models.py`), `analytics_battery.py` (extended NDJSON parsing + `ANALYTICS_OPERATING_TIME_RESET`, `ANALYTICS_UNEXPECTED_SHUTDOWN`, `ANALYTICS_HIGH_IMPEDANCE`), `usb_provider.py` (`ls("/", depth=3)`), `whole_report.html.j2`, `html_report.py`, and `routes.py` (`POST /api/report/export-whole`).
+  - [x] Add extended Analytics columns (`BatteryTab.tsx`), Analytics cross-check + **Export Whole Report (HTML + AI JSON)** panel (`SessionCompareTab.tsx`), and 7-step guided footer bar (`App.tsx`, `styles.css`).
+  - [x] Verify `tests/test_analytics_battery.py` + `tests/test_api.py` (`114` passed, `ruff` 0, `pyright` 0, `tsc` 0, `vite build` 0), Browser QA (`Step 1 -> Step 7`, Whole Export HTML + JSON), rebuilt `iPhoneInspector.exe --demo --smoke-test`, and local commit on `main`.
+
+---
+
 ## Candidate Project Skills (Earned Only)
 *Create `.agents/skills/<name>/SKILL.md` only after the pattern repeats twice:*
 - `add-panic-signature` — Adding/verifying new `.ips` panic fixtures and signature rules.

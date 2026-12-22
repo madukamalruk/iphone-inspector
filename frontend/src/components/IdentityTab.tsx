@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Check, Copy, ExternalLink, ShieldCheck } from "lucide-react";
 import type { DeviceIdentity, RegionAssessment } from "../types";
 import { SeverityBadge } from "./Badge";
+import { InfoTip } from "./InfoTip";
 
 interface Props {
   identity: DeviceIdentity;
@@ -79,10 +80,14 @@ export function IdentityTab({ identity, region, onConfirmANumber, onNotify }: Pr
 
   return (
     <>
-      <div className="panel">
+      <div className="panel priority-card">
         <div className="panel-header">
           <h2 className="panel-title">
             <ShieldCheck size={16} /> M1 Identity, Region &amp; Scam Guard
+            <InfoTip
+              label="M1 Region & Identity info"
+              text="Verifies genuine Apple region (avoid LL/A cut-SIM housing swaps and CH/A or ZP/A units missing eSIM/FaceTime), origin prefix (M=New, N=Replacement, 3=Demo), and TRCSL IMEI registration readiness."
+            />
           </h2>
           <SeverityBadge severity={region.overall_severity} />
         </div>
@@ -95,7 +100,13 @@ export function IdentityTab({ identity, region, onConfirmANumber, onNotify }: Pr
             </span>
           </div>
           <div className="kv-row">
-            <span className="kv-label">Regulatory A-Number</span>
+            <span className="kv-label">
+              Regulatory A-Number
+              <InfoTip
+                label="A-number info"
+                text="iOS 17+ hides RegulatoryModelNumber over USB lockdown on many phones. Check inside the USB-C/Lightning port or Settings -> General -> About -> Model Number (tap once) and confirm below."
+              />
+            </span>
             <span className="kv-value mono">
               {region.a_number || "N/A"} — {region.a_number_region}{" "}
               {region.a_number_source && SOURCE_LABELS[region.a_number_source] && (
@@ -106,7 +117,13 @@ export function IdentityTab({ identity, region, onConfirmANumber, onNotify }: Pr
             </span>
           </div>
           <div className="kv-row">
-            <span className="kv-label">Model &amp; Region Suffix</span>
+            <span className="kv-label">
+              Model &amp; Region Suffix
+              <InfoTip
+                label="Region suffix info"
+                text="Best for Sri Lanka: SG/A, AU/NZ (X/A), UK/EU (B/A, ZD/A). KR/A requires silent switch/Live Photo workaround for shutter sound. Avoid LL/A (cut-SIM risk), CH/A, ZP/A, and AE/A."
+              />
+            </span>
             <span className="kv-value mono">
               {identity.model_number || "N/A"} ({region.region_code || "N/A"} · {region.region_name}){" "}
               {region.region_tier && TIER_LABELS[region.region_tier] && (
@@ -117,7 +134,13 @@ export function IdentityTab({ identity, region, onConfirmANumber, onNotify }: Pr
             </span>
           </div>
           <div className="kv-row">
-            <span className="kv-label">Model Origin Prefix</span>
+            <span className="kv-label">
+              Model Origin Prefix
+              <InfoTip
+                label="Model prefix info"
+                text="M = Brand new retail unit; F = Apple Refurbished; N = Official AppleCare replacement; P = Engraved; 3 = Store Demo unit (avoid)."
+              />
+            </span>
             <span className="kv-value">
               {region.model_prefix_code
                 ? `${region.model_prefix_code} — ${region.model_prefix_label}`
@@ -151,8 +174,24 @@ export function IdentityTab({ identity, region, onConfirmANumber, onNotify }: Pr
                 ? `${region.storage_tier_gb} GB`
                 : identity.total_disk_capacity_bytes
                   ? `${Math.round(identity.total_disk_capacity_bytes / 1024 ** 3)} GB`
-                  : "N/A"}{" "}
+                  : "N/A"}
+              {identity.total_data_available_bytes != null
+                ? ` (${(identity.total_data_available_bytes / 1e9).toFixed(1)} GB free)`
+                : ""}{" "}
               · {region.device_color_name || identity.device_color || "N/A"}
+            </span>
+          </div>
+          <div className="kv-row">
+            <span className="kv-label">Board / SoC / Baseband</span>
+            <span className="kv-value mono">
+              {identity.hardware_model || "N/A"} / {identity.hardware_platform || "N/A"} · BB{" "}
+              {identity.baseband_version || "N/A"}
+            </span>
+          </div>
+          <div className="kv-row">
+            <span className="kv-label">Carrier / Time Zone</span>
+            <span className="kv-value mono">
+              {identity.carrier_name || "None / No SIM"} · {identity.time_zone || "N/A"}
             </span>
           </div>
           <div className="kv-row">
