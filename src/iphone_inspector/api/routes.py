@@ -66,6 +66,7 @@ from iphone_inspector.reporting.html_report import (
     build_json_audit_payload,
     export_html_report,
     export_json_report,
+    export_whole_report,
     render_html_report,
 )
 
@@ -118,6 +119,8 @@ class SessionComparisonEntry(BaseModel):
     total_operating_hours: float | None = None
     weighted_ra: int | None = None
     lifetime_max_temp_c: float | None = None
+    analytics_max_capacity_pct: float | None = None
+    analytics_cycle_count: int | None = None
     benchmark_fit_pct: int | None = None
     panic_full_total: int = 0
     is_supervised: bool = False
@@ -244,6 +247,18 @@ class ReportJsonExportResponse(BaseModel):
     json_text: str
 
 
+class WholeReportExportResponse(BaseModel):
+    """Exported paired Whole Session HTML + AI JSON bundle."""
+
+    html_filename: str
+    html_saved_path: str | None = None
+    json_filename: str
+    json_saved_path: str | None = None
+    generated_at: datetime
+    html: str
+    json_text: str
+
+
 class ReportOpenRequest(BaseModel):
     """Request body for opening or revealing a saved HTML report inside reports_dir."""
 
@@ -342,6 +357,16 @@ class InspectorService:
             weighted_ra=self.active_battery.weighted_ra if self.active_battery else None,
             lifetime_max_temp_c=(
                 self.active_battery.lifetime_max_temp_c if self.active_battery else None
+            ),
+            analytics_max_capacity_pct=(
+                self.active_analytics_battery.latest.max_capacity_pct
+                if self.active_analytics_battery.latest is not None
+                else None
+            ),
+            analytics_cycle_count=(
+                self.active_analytics_battery.latest.cycle_count
+                if self.active_analytics_battery.latest is not None
+                else None
             ),
             benchmark_fit_pct=(
                 self.active_benchmark.fit_pct if self.active_benchmark else None
@@ -749,6 +774,21 @@ class InspectorService:
             json_text=json_text,
         )
 
+    def export_whole_report(
+        self, req: ReportExportRequest
+    ) -> WholeReportExportResponse:
+        bundle = self._build_report_bundle(req)
+        result = export_whole_report(
+            bundle,
+            app_name=APP_NAME,
+            version=__version__,
+            correlation_findings=list(self.correlation_findings),
+            session_comparison=self.get_ranked_history(),
+            output_dir=self.reports_dir,
+            save_to_disk=req.save_to_disk,
+        )
+        return WholeReportExportResponse(**result)
+
     def open_saved_report(self, req: ReportOpenRequest) -> dict[str, str]:
         base_dir = self.reports_dir.resolve()
         target = Path(req.saved_path).resolve()
@@ -972,6 +1012,13 @@ def build_api_router() -> APIRouter:
     ) -> ReportJsonExportResponse:
         svc = _get_service(request)
         return svc.export_json_report(body)
+
+    @router.post("/report/export-whole", response_model=WholeReportExportResponse)
+    async def export_whole(
+        request: Request, body: ReportExportRequest
+    ) -> WholeReportExportResponse:
+        svc = _get_service(request)
+        return svc.export_whole_report(body)
 
     @router.post("/report/open")
     async def open_report(

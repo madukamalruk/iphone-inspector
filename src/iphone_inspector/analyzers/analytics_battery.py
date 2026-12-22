@@ -71,12 +71,16 @@ def _norm_temp(value: Any) -> float | None:
     if num is None:
         return None
     if 25000 <= num <= 36000:
-        return round(num / 100.0 - 273.15, 2)
-    if abs(num) >= 600:
-        return round(num / 100.0, 2)
-    if abs(num) > 100:
-        return round(num / 10.0, 2)
-    return round(num, 2)
+        temp_c = round(num / 100.0 - 273.15, 2)
+    elif 1000 <= abs(num) <= 9999:
+        temp_c = round(num / 100.0, 2)
+    elif 100 < abs(num) < 1000:
+        temp_c = round(num / 10.0, 2)
+    else:
+        temp_c = round(num, 2)
+    if temp_c < -40.0 or temp_c > 80.0:
+        return None
+    return temp_c
 
 
 def _parse_log_date(
@@ -167,9 +171,24 @@ def parse_analytics_battery_log(raw_log: RawCrashLog) -> AnalyticsBatterySnapsho
 
     merged: dict[str, Any] = {}
     all_dicts: list[Mapping[str, Any]] = []
+    thermal_events_count = 0
+    unexpected_shutdowns_count = 0
     for obj in objs:
         all_dicts.append(obj)
+        row_name = str(obj.get("name", "") or "").lower()
         msg = obj.get("message")
+        msg_text = json.dumps(msg, default=str).lower() if isinstance(msg, Mapping) else ""
+        if any(
+            tok in row_name or tok in msg_text
+            for tok in ("thermallylimited", "thermalpressure", "thermalmitigation")
+        ):
+            thermal_events_count += 1
+        if any(
+            tok in row_name or tok in msg_text
+            for tok in ("unexpectedshutdown", "peakpower", "unplannedrestart")
+        ):
+            unexpected_shutdowns_count += 1
+
         target = msg if isinstance(msg, Mapping) else obj
         if any(
             key in target
@@ -199,6 +218,30 @@ def parse_analytics_battery_log(raw_log: RawCrashLog) -> AnalyticsBatterySnapsho
     )
     max_fcc_mah = _to_int(
         merged.get("last_value_MaximumFCC") or merged.get("MaximumFCC")
+    )
+    min_fcc_mah = _to_int(
+        merged.get("last_value_MinimumFCC") or merged.get("MinimumFCC")
+    )
+    max_qmax_mah = _to_int(
+        merged.get("last_value_MaximumQmax") or merged.get("MaximumQmax")
+    )
+    min_qmax_mah = _to_int(
+        merged.get("last_value_MinimumQmax") or merged.get("MinimumQmax")
+    )
+    weighted_ra = _to_int(
+        merged.get("last_value_WeightedRa") or merged.get("WeightedRa")
+    )
+    raw_op_time = _to_float(
+        merged.get("last_value_TotalOperatingTime") or merged.get("TotalOperatingTime")
+    )
+    total_operating_hours = (
+        round(raw_op_time, 1) if raw_op_time is not None and raw_op_time >= 0 else None
+    )
+    min_pack_v = _to_int(
+        merged.get("last_value_MinimumPackVoltage") or merged.get("MinimumPackVoltage")
+    )
+    max_pack_v = _to_int(
+        merged.get("last_value_MaximumPackVoltage") or merged.get("MaximumPackVoltage")
     )
     raw_max_mah = _to_int(
         merged.get("last_value_AppleRawMaxCapacity")
@@ -242,6 +285,15 @@ def parse_analytics_battery_log(raw_log: RawCrashLog) -> AnalyticsBatterySnapsho
         min_temp_c=min_temp_c,
         daily_max_soc=daily_max_soc,
         daily_min_soc=daily_min_soc,
+        minimum_fcc_mah=min_fcc_mah,
+        maximum_qmax_mah=max_qmax_mah,
+        minimum_qmax_mah=min_qmax_mah,
+        weighted_ra=weighted_ra,
+        total_operating_hours=total_operating_hours,
+        min_pack_voltage_mv=min_pack_v,
+        max_pack_voltage_mv=max_pack_v,
+        thermal_events_count=thermal_events_count,
+        unexpected_shutdowns_count=unexpected_shutdowns_count,
     )
 
 
@@ -422,6 +474,65 @@ def analyze_analytics_battery_logs(
                     },
                 )
             )
+
+        if (
+            not documented_replacement
+            and latest.total_operating_hours is not None
+            and live_battery.total_operating_hours is not None
+            and latest.total_operating_hours - live_battery.total_operating_hours > 100.0
+        ):
+            findings.append(
+                Finding(
+                    code="ANALYTICS_OPERATING_TIME_RESET",
+                    module="M2",
+                    severity=Severity.AVOID,
+                    title=(
+                        f"Live Operating Hours ({int(live_battery.total_operating_hours)} h) "
+                        f"dropped vs Analytics ({int(latest.total_operating_hours)} h)"
+                    ),
+                    detail=(
+                        "Live gas-gauge TotalOperatingTime is > 100 hours lower than an earlier "
+                        "Analytics log — strong indicator of BMS replacement or counter reset."
+                    ),
+                    evidence={
+                        "analytics_hours": latest.total_operating_hours,
+                        "live_hours": live_battery.total_operating_hours,
+                    },
+                )
+            )
+
+    if latest.unexpected_shutdowns_count > 0:
+        findings.append(
+            Finding(
+                code="ANALYTICS_UNEXPECTED_SHUTDOWN",
+                module="M2",
+                severity=Severity.CAUTION,
+                title=(
+                    f"Analytics recorded {latest.unexpected_shutdowns_count} unexpected "
+                    "shutdown / peak-power event(s)"
+                ),
+                detail=(
+                    "Daily Analytics logs captured unexpected shutdown or peak-power "
+                    "throttling entries; inspect battery impedance and kernel panics closely."
+                ),
+                evidence={"unexpected_shutdowns_count": latest.unexpected_shutdowns_count},
+            )
+        )
+
+    if latest.weighted_ra is not None and latest.weighted_ra >= 400:
+        findings.append(
+            Finding(
+                code="ANALYTICS_HIGH_IMPEDANCE",
+                module="M2",
+                severity=Severity.CAUTION,
+                title=f"Analytics WeightedRa impedance elevated ({latest.weighted_ra})",
+                detail=(
+                    "iOS Analytics logged internal resistance >= 400; aged battery cells "
+                    "can sag under peak load or cold weather."
+                ),
+                evidence={"weighted_ra": latest.weighted_ra},
+            )
+        )
 
     if not findings:
         findings.append(

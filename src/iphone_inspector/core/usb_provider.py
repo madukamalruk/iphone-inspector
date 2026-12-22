@@ -327,7 +327,7 @@ class UsbDeviceProvider:
                 ls_fn: Any = getattr(crash_mgr, "ls", None)
                 if ls_fn is not None and callable(ls_fn):
                     try:
-                        maybe_entries: Any = ls_fn("/", depth=2)
+                        maybe_entries: Any = ls_fn("/", depth=3)
                         entries: Any = (
                             await maybe_entries
                             if inspect.isawaitable(maybe_entries)

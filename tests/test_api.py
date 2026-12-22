@@ -43,6 +43,7 @@ def test_api_enforces_token_on_all_routes(tmp_path: Path) -> None:
         ("POST", "/api/region/a-number", {"a_number": "A3293"}),
         ("POST", "/api/report/export", {"notes": "test"}),
         ("POST", "/api/report/export-json", {"notes": "test"}),
+        ("POST", "/api/report/export-whole", {"notes": "test"}),
         ("POST", "/api/report/open", {"saved_path": "report.html", "action": "open"}),
         ("GET", "/api/history", None),
         ("POST", "/api/history/1-000000/load", None),
@@ -262,6 +263,25 @@ def test_api_happy_paths_and_report_export(tmp_path: Path) -> None:
         json={"saved_path": str(saved_json), "action": "reveal"},
     )
     assert open_json_res.status_code == 200
+
+    # 8a2. Unified Whole Session Export (HTML + AI JSON)
+    whole_res = client.post(
+        "/api/report/export-whole",
+        headers=_headers(),
+        json={"notes": "Whole batch final audit.", "save_to_disk": True},
+    )
+    assert whole_res.status_code == 200
+    whole_body = whole_res.json()
+    assert whole_body["html_filename"].startswith("whole-inspection-")
+    assert whole_body["json_filename"].startswith("whole-inspection-")
+    whole_html_path = Path(whole_body["html_saved_path"])
+    whole_json_path = Path(whole_body["json_saved_path"])
+    assert whole_html_path.exists()
+    assert whole_json_path.exists()
+    assert "Whole Session AI Cross-Audit Report" in whole_body["html"]
+    whole_parsed = json.loads(whole_body["json_text"])
+    assert "ai_audit_prompt" in whole_parsed
+    assert len(whole_parsed["session_comparison"]) >= 1
 
     traversal_res = client.post(
         "/api/report/open",

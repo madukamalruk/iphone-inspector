@@ -229,6 +229,15 @@ export interface AnalyticsBatterySnapshot {
   min_temp_c: number | null;
   daily_max_soc: number | null;
   daily_min_soc: number | null;
+  minimum_fcc_mah?: number | null;
+  maximum_qmax_mah?: number | null;
+  minimum_qmax_mah?: number | null;
+  weighted_ra?: number | null;
+  total_operating_hours?: number | null;
+  min_pack_voltage_mv?: number | null;
+  max_pack_voltage_mv?: number | null;
+  thermal_events_count?: number;
+  unexpected_shutdowns_count?: number;
 }
 
 export interface AnalyticsBatteryAssessment {
@@ -391,6 +400,8 @@ export interface SessionComparisonEntry {
   total_operating_hours: number | null;
   weighted_ra?: number | null;
   lifetime_max_temp_c?: number | null;
+  analytics_max_capacity_pct?: number | null;
+  analytics_cycle_count?: number | null;
   benchmark_fit_pct?: number | null;
   panic_full_total: number;
   is_supervised: boolean;
@@ -496,6 +507,16 @@ export interface ReportJsonExportResponse {
   filename: string;
   saved_path: string | null;
   generated_at: string;
+  json_text: string;
+}
+
+export interface WholeReportExportResponse {
+  html_filename: string;
+  html_saved_path: string | null;
+  json_filename: string;
+  json_saved_path: string | null;
+  generated_at: string;
+  html: string;
   json_text: string;
 }
 

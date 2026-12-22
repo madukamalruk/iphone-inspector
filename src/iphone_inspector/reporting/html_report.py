@@ -228,3 +228,86 @@ def export_json_report(
     json_text = json.dumps(payload, indent=2, ensure_ascii=False)
     target_path.write_text(json_text, encoding="utf-8")
     return target_path, json_text
+
+
+AI_CROSS_AUDIT_PROMPT = (
+    "Audit this complete iPhone Inspector Whole Session Report together with any attached "
+    "3uTools, iMazing, or iOS Settings/Analytics screenshots. Cross-check: "
+    "(1) Do Serial, Model, Region, Storage, Battery Health %, Cycle Count, Operating Hours, and "
+    "WeightedRa agree across USB lockdown, Analytics-*.ips, 3uTools, and iMazing (flag any "
+    "single-tool spoofing where 3uTools passes while USB BMS or Analytics shows resets/gaps)? "
+    "(2) Does the #1 shortlisted phone meet ~2-year used optimum criteria with zero kernel panics, "
+    "cell disconnects, or cut-SIM/region traps? "
+    "(3) Give a clear BUY / NEGOTIATE / WALK AWAY verdict."
+)
+
+
+def render_whole_html_report(
+    bundle: InspectionReportBundle,
+    *,
+    session_comparison: list[Any] | None = None,
+) -> str:
+    """Render unified Whole Session HTML report for AI & buyer cross-verification."""
+    template_text = (
+        resources.files("iphone_inspector.reporting.templates")
+        .joinpath("whole_report.html.j2")
+        .read_text(encoding="utf-8")
+    )
+    env = _get_jinja_env()
+    template = env.from_string(template_text)
+    return template.render(
+        bundle=bundle,
+        session_comparison=session_comparison or [],
+        ai_prompt=AI_CROSS_AUDIT_PROMPT,
+    )
+
+
+def export_whole_report(
+    bundle: InspectionReportBundle,
+    *,
+    app_name: str,
+    version: str,
+    correlation_findings: list[Any] | None = None,
+    session_comparison: list[Any] | None = None,
+    output_dir: Path | str = Path("reports"),
+    save_to_disk: bool = True,
+) -> dict[str, Any]:
+    """Generate and optionally save paired Whole Session HTML and AI JSON files."""
+    payload = build_json_audit_payload(
+        bundle,
+        app_name=app_name,
+        version=version,
+        correlation_findings=correlation_findings,
+        session_comparison=session_comparison,
+    )
+    payload["ai_audit_prompt"] = AI_CROSS_AUDIT_PROMPT
+    html = render_whole_html_report(bundle, session_comparison=session_comparison)
+    json_text = json.dumps(payload, indent=2, ensure_ascii=False)
+
+    timestamp_slug, model_slug, serial_slug = _report_filename_parts(bundle)
+    html_filename = f"whole-inspection-{timestamp_slug}-{model_slug}-{serial_slug}.html"
+    json_filename = f"whole-inspection-{timestamp_slug}-{model_slug}-{serial_slug}.json"
+    html_saved_path: str | None = None
+    json_saved_path: str | None = None
+
+    if save_to_disk:
+        base_dir = Path(output_dir).resolve()
+        base_dir.mkdir(parents=True, exist_ok=True)
+        html_path = (base_dir / html_filename).resolve()
+        json_path = (base_dir / json_filename).resolve()
+        if not html_path.is_relative_to(base_dir) or not json_path.is_relative_to(base_dir):
+            raise ValueError("Resolved whole-report path escapes output directory")
+        html_path.write_text(html, encoding="utf-8")
+        json_path.write_text(json_text, encoding="utf-8")
+        html_saved_path = str(html_path)
+        json_saved_path = str(json_path)
+
+    return {
+        "html_filename": html_filename,
+        "html_saved_path": html_saved_path,
+        "json_filename": json_filename,
+        "json_saved_path": json_saved_path,
+        "generated_at": bundle.generated_at,
+        "html": html,
+        "json_text": json_text,
+    }

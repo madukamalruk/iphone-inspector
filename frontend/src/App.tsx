@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Activity,
+  ArrowLeft,
+  ArrowRight,
   BatteryCharging,
   BookOpen,
   ClipboardCheck,
@@ -18,6 +20,7 @@ import {
   confirmANumber,
   exportJsonReport,
   exportReport,
+  exportWholeReport,
   fetchHealth,
   fetchHistory,
   fetchScenarios,
@@ -100,9 +103,16 @@ export function App() {
     filename: string;
     saved_path: string | null;
   } | null>(null);
+  const [lastWholeReport, setLastWholeReport] = useState<{
+    html_filename: string;
+    html_saved_path: string | null;
+    json_filename: string;
+    json_saved_path: string | null;
+  } | null>(null);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportingJson, setExportingJson] = useState(false);
+  const [exportingWhole, setExportingWhole] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
   const [creditsOpen, setCreditsOpen] = useState(false);
@@ -179,6 +189,7 @@ export function App() {
         setCorrelationFindings([]);
         setLastExportedReport(null);
         setLastExportedJson(null);
+        setLastWholeReport(null);
         await refreshHistory();
         return true;
       } catch (err: unknown) {
@@ -327,6 +338,7 @@ export function App() {
       setCorrelationFindings([]);
       setLastExportedReport(null);
       setLastExportedJson(null);
+      setLastWholeReport(null);
       setActiveTab("overview");
       notify(
         `Loaded full report: ${loaded.region.product_family} (${loaded.region.region_code || "N/A"})`,
@@ -425,6 +437,42 @@ export function App() {
       setError(err instanceof Error ? err.message : "JSON audit export failed");
     } finally {
       setExportingJson(false);
+    }
+  };
+
+  const handleExportWholeReport = async () => {
+    setExportingWhole(true);
+    try {
+      const exported = await exportWholeReport(notes, true, chargeTelemetry.summary);
+      setLastWholeReport({
+        html_filename: exported.html_filename,
+        html_saved_path: exported.html_saved_path,
+        json_filename: exported.json_filename,
+        json_saved_path: exported.json_saved_path,
+      });
+      for (const item of [
+        { name: exported.html_filename, text: exported.html, mime: "text/html;charset=utf-8" },
+        { name: exported.json_filename, text: exported.json_text, mime: "application/json;charset=utf-8" },
+      ]) {
+        const blob = new Blob([item.text], { type: item.mime });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = item.name;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+      }
+      notify(
+        exported.html_saved_path
+          ? `Saved Whole Report (HTML + AI JSON) to ${exported.html_saved_path}`
+          : "Exported Whole Report (HTML + AI JSON)",
+      );
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Whole report export failed");
+    } finally {
+      setExportingWhole(false);
     }
   };
 
@@ -816,6 +864,9 @@ export function App() {
               entries={history}
               loadingShortlist={shortlistLoading}
               scanningUsb={loading}
+              hasActiveScan={Boolean(scan)}
+              exportingWhole={exportingWhole}
+              lastWholeReport={lastWholeReport}
               onScanUsbNow={() =>
                 void executeScan({
                   targetMode: "usb",
@@ -827,11 +878,52 @@ export function App() {
                   stayOnCurrentTab: true,
                 })
               }
+              onExportWholeReport={() => void handleExportWholeReport()}
+              onOpenReport={(path, action) => void handleOpenSavedReport(path, action)}
               onLoadEntry={handleLoadHistoryEntry}
               onLoadDemoShortlist={handleLoadDemoShortlist}
               onClearHistory={handleClearHistory}
             />
           )}
+
+          {scan && (() => {
+            const idx = navItems.findIndex((item) => item.id === activeTab);
+            const prevItem = idx > 0 ? navItems[idx - 1] : null;
+            const nextItem = idx >= 0 && idx < navItems.length - 1 ? navItems[idx + 1] : null;
+            return (
+              <nav className="step-footer-nav" aria-label="Step-by-step inspection navigation">
+                <div>
+                  {prevItem ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => setActiveTab(prevItem.id)}
+                    >
+                      <ArrowLeft size={14} aria-hidden="true" /> Previous: {prevItem.label}
+                    </button>
+                  ) : (
+                    <span className="step-footer-status">Start of guided inspection</span>
+                  )}
+                </div>
+                <span className="step-footer-status tabular">
+                  Step {idx + 1} of {navItems.length}
+                </span>
+                <div>
+                  {nextItem ? (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => setActiveTab(nextItem.id)}
+                    >
+                      Next: {nextItem.label} <ArrowRight size={14} aria-hidden="true" />
+                    </button>
+                  ) : (
+                    <span className="step-footer-status">Final stage: Export Whole Report above</span>
+                  )}
+                </div>
+              </nav>
+            );
+          })()}
         </main>
       </div>
 

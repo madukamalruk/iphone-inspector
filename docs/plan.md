@@ -180,6 +180,15 @@
 
 ---
 
+### Slice 16 — v1.7 Deep iOS Analytics Forensics, Step-by-Step Guided Flow & Whole Session AI Export (`~30 min`)
+- **Goal:** Extract extended `Analytics-*.ips` hardware/battery forensics beyond panic logs (`MinimumFCC`, `MaximumQmax`/`MinimumQmax`, `WeightedRa`, `TotalOperatingTime`, pack voltage bounds, unexpected shutdowns, thermal mitigations, and nested `/Retired` USB log discovery), display them in M2 & Compare, add a 7-step guided footer (`Overview -> Compare`), and add unified `Export Whole Report (HTML + AI JSON)` inside Compare.
+- **Tasks:**
+  - [x] Extend `AnalyticsBatterySnapshot` (`models.py`), `analytics_battery.py` (extended NDJSON parsing + `ANALYTICS_OPERATING_TIME_RESET`, `ANALYTICS_UNEXPECTED_SHUTDOWN`, `ANALYTICS_HIGH_IMPEDANCE`), `usb_provider.py` (`ls("/", depth=3)`), `whole_report.html.j2`, `html_report.py`, and `routes.py` (`POST /api/report/export-whole`).
+  - [x] Add extended Analytics columns (`BatteryTab.tsx`), Analytics cross-check + **Export Whole Report (HTML + AI JSON)** panel (`SessionCompareTab.tsx`), and 7-step guided footer bar (`App.tsx`, `styles.css`).
+  - [x] Verify `tests/test_analytics_battery.py` + `tests/test_api.py` (`114` passed, `ruff` 0, `pyright` 0, `tsc` 0, `vite build` 0), Browser QA (`Step 1 -> Step 7`, Whole Export HTML + JSON), rebuilt `iPhoneInspector.exe --demo --smoke-test`, and local commit on `main`.
+
+---
+
 ## Candidate Project Skills (Earned Only)
 *Create `.agents/skills/<name>/SKILL.md` only after the pattern repeats twice:*
 - `add-panic-signature` — Adding/verifying new `.ips` panic fixtures and signature rules.

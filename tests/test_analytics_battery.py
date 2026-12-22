@@ -155,3 +155,69 @@ def test_analytics_empty_logs_returns_info() -> None:
     assert res.log_count == 0
     assert res.overall_severity == Severity.INFO
     assert any(f.code == "ANALYTICS_LOGS_UNAVAILABLE" for f in res.findings)
+
+
+def test_analytics_extended_fcc_qmax_impedance_op_time_and_shutdown_events() -> None:
+    header = {"bug_type": "298", "os_version": "iPhone OS 18.4"}
+    battery_row = {
+        "name": "com.apple.power.battery.daily",
+        "message": {
+            "last_value_MaximumCapacityPercent": 89,
+            "last_value_CycleCount": 420,
+            "last_value_NominalChargeCapacity": 3190,
+            "last_value_AppleRawMaxCapacity": 3180,
+            "last_value_DesignCapacity": 3582,
+            "last_value_MinimumFCC": 2900,
+            "last_value_MaximumFCC": 3560,
+            "last_value_MinimumQmax": 3020,
+            "last_value_MaximumQmax": 3610,
+            "last_value_WeightedRa": 430,
+            "last_value_TotalOperatingTime": 6800,
+            "last_value_MinimumPackVoltage": 3050,
+            "last_value_MaximumPackVoltage": 4470,
+            "last_value_AverageTemperature": 30,
+            "last_value_MaximumTemperature": 44,
+            "last_value_MinimumTemperature": 21,
+        },
+    }
+    shutdown_row = {
+        "name": "com.apple.power.unexpectedShutdown",
+        "message": {"reason": "peakPowerMitigation"},
+    }
+    thermal_row = {
+        "name": "com.apple.thermal.thermallyLimited",
+        "message": {"level": 2},
+    }
+    log = RawCrashLog(
+        filename="Analytics-2026-12-20.ips",
+        content="\n".join(
+            json.dumps(item) for item in (header, battery_row, shutdown_row, thermal_row)
+        ),
+        source="usb",
+    )
+    snap = parse_analytics_battery_log(log)
+    assert snap is not None
+    assert snap.minimum_fcc_mah == 2900
+    assert snap.maximum_qmax_mah == 3610
+    assert snap.minimum_qmax_mah == 3020
+    assert snap.weighted_ra == 430
+    assert snap.total_operating_hours == 6800.0
+    assert snap.min_pack_voltage_mv == 3050
+    assert snap.max_pack_voltage_mv == 4470
+    assert snap.unexpected_shutdowns_count == 1
+    assert snap.thermal_events_count == 1
+
+    # Simulate a BMS reset where live operating hours dropped far below Analytics hours
+    live = RawBatteryTelemetry(
+        design_capacity_mah=3582,
+        nominal_charge_capacity_mah=3190,
+        apple_raw_max_capacity_mah=3180,
+        cycle_count=421,
+        total_operating_hours=120.0,
+        captured_at=datetime.now(UTC),
+    )
+    res = analyze_analytics_battery_logs([log], live_battery=live)
+    codes = {f.code for f in res.findings}
+    assert "ANALYTICS_OPERATING_TIME_RESET" in codes
+    assert "ANALYTICS_UNEXPECTED_SHUTDOWN" in codes
+    assert "ANALYTICS_HIGH_IMPEDANCE" in codes

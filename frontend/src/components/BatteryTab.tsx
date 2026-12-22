@@ -473,8 +473,11 @@ export function BatteryTab({
                     <th>Max Capacity</th>
                     <th>Nominal / Raw Max</th>
                     <th>Cycles</th>
+                    <th>FCC (Min–Max)</th>
+                    <th>Ra / OpTime</th>
                     <th>Daily SoC</th>
                     <th>Avg / Max Temp</th>
+                    <th>Shutdowns / Thermal</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -493,6 +496,17 @@ export function BatteryTab({
                       </td>
                       <td className="tabular mono">{snap.cycle_count ?? "N/A"}</td>
                       <td className="tabular mono">
+                        {snap.minimum_fcc_mah != null || snap.maximum_fcc_mah != null
+                          ? `${snap.minimum_fcc_mah ?? "—"}–${snap.maximum_fcc_mah ?? "—"}`
+                          : "—"}
+                      </td>
+                      <td className="tabular mono">
+                        {snap.weighted_ra != null ? `Ra ${snap.weighted_ra}` : "—"} ·{" "}
+                        {snap.total_operating_hours != null
+                          ? `${Math.round(snap.total_operating_hours)}h`
+                          : "—"}
+                      </td>
+                      <td className="tabular mono">
                         {snap.daily_min_soc != null && snap.daily_max_soc != null
                           ? `${snap.daily_min_soc}%–${snap.daily_max_soc}%`
                           : "—"}
@@ -500,6 +514,9 @@ export function BatteryTab({
                       <td className="tabular mono">
                         {snap.avg_temp_c != null ? `${snap.avg_temp_c.toFixed(1)} °C` : "—"} /{" "}
                         {snap.max_temp_c != null ? `${snap.max_temp_c.toFixed(1)} °C` : "—"}
+                      </td>
+                      <td className="tabular mono">
+                        {snap.unexpected_shutdowns_count ?? 0} / {snap.thermal_events_count ?? 0}
                       </td>
                     </tr>
                   ))}

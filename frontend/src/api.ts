@@ -12,6 +12,7 @@ import type {
   SessionComparisonEntry,
   TargetProfile,
   WhCheckResponse,
+  WholeReportExportResponse,
 } from "./types";
 
 declare global {
@@ -137,6 +138,17 @@ export function exportJsonReport(
   charge_test: ChargeTestSummary | null = null,
 ): Promise<ReportJsonExportResponse> {
   return apiFetch<ReportJsonExportResponse>("/api/report/export-json", {
+    method: "POST",
+    body: JSON.stringify({ notes, save_to_disk, charge_test }),
+  });
+}
+
+export function exportWholeReport(
+  notes: string,
+  save_to_disk = true,
+  charge_test: ChargeTestSummary | null = null,
+): Promise<WholeReportExportResponse> {
+  return apiFetch<WholeReportExportResponse>("/api/report/export-whole", {
     method: "POST",
     body: JSON.stringify({ notes, save_to_disk, charge_test }),
   });

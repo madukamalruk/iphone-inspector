@@ -139,6 +139,15 @@ class RawBatteryTelemetry(BaseModel):
     battery_health_metric: int | None = None
     daily_max_soc: int | None = None
     daily_min_soc: int | None = None
+    minimum_fcc_mah: int | None = None
+    maximum_qmax_mah: int | None = None
+    minimum_qmax_mah: int | None = None
+    weighted_ra: int | None = None
+    total_operating_hours: float | None = None
+    min_pack_voltage_mv: int | None = None
+    max_pack_voltage_mv: int | None = None
+    thermal_events_count: int = 0
+    unexpected_shutdowns_count: int = 0
     gauge_reset_count: int | None = None
     charger_description: str = ""
     charger_voltage_mv: int | None = None
@@ -167,6 +176,15 @@ class AnalyticsBatterySnapshot(BaseModel):
     min_temp_c: float | None = None
     daily_max_soc: int | None = None
     daily_min_soc: int | None = None
+    minimum_fcc_mah: int | None = None
+    maximum_qmax_mah: int | None = None
+    minimum_qmax_mah: int | None = None
+    weighted_ra: int | None = None
+    total_operating_hours: float | None = None
+    min_pack_voltage_mv: int | None = None
+    max_pack_voltage_mv: int | None = None
+    thermal_events_count: int = 0
+    unexpected_shutdowns_count: int = 0
 
 
 class RawCrashLog(BaseModel):
