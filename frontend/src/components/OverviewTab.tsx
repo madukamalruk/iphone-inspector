@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
-import { AlertOctagon, Copy, Download, ExternalLink, FolderOpen, GitCompare } from "lucide-react";
+import { AlertOctagon, Copy, Download, ExternalLink, FileJson, FolderOpen, GitCompare } from "lucide-react";
 import type { ScanResponse, Severity } from "../types";
 import { SeverityBadge, VerdictBadge } from "./Badge";
+import { InfoTip } from "./InfoTip";
 import { batteryClaimLabel, formatBatteryGap, formatBatteryPercent } from "./batteryEvidence";
 
 interface Props {
@@ -10,9 +11,12 @@ interface Props {
     tab: "identity" | "battery" | "panic" | "security" | "checklist" | "compare",
   ) => void;
   onExportReport: () => void;
+  onExportJson: () => void;
   exporting: boolean;
+  exportingJson: boolean;
   lastExportedReport: { filename: string; saved_path: string | null } | null;
-  onOpenReport: (savedPath: string) => void;
+  lastExportedJson: { filename: string; saved_path: string | null } | null;
+  onOpenReport: (savedPath: string, action?: "open" | "reveal") => void;
   onNotify: (message: string) => void;
 }
 
@@ -60,8 +64,11 @@ export function OverviewTab({
   scan,
   onNavigateTab,
   onExportReport,
+  onExportJson,
   exporting,
+  exportingJson,
   lastExportedReport,
+  lastExportedJson,
   onOpenReport,
   onNotify,
 }: Props) {
@@ -123,10 +130,16 @@ export function OverviewTab({
         </div>
       )}
 
-      <section className="panel overview-brief">
+      <section className="panel overview-brief priority-card">
         <div className="overview-decision">
           <div className="overview-scoreline">
-            <h2 className="panel-title">Buyer Score</h2>
+            <h2 className="panel-title">
+              Buyer Score
+              <InfoTip
+                label="Buyer Score info"
+                text="Weighted 0-100 score across M1-M4 automatic diagnostics plus 9 manual physical checks (True Tone, Face ID, cameras, live erase). Any HARD STOP forces WALK_AWAY."
+              />
+            </h2>
             <strong className="readout mono tabular">{buyer_score.score}<small>/100</small></strong>
             <VerdictBadge verdict={buyer_score.verdict} />
           </div>
@@ -273,13 +286,26 @@ export function OverviewTab({
           <button type="button" className="btn btn-sm" onClick={onExportReport} disabled={exporting}>
             <Download size={14} /> {exporting ? "Exporting..." : "Export HTML Report"}
           </button>
+          <button type="button" className="btn btn-sm btn-primary" onClick={onExportJson} disabled={exportingJson}>
+            <FileJson size={14} /> {exportingJson ? "Exporting JSON..." : "Export AI Audit JSON"}
+          </button>
           {lastExportedReport?.saved_path && (
             <button
               type="button"
               className="btn btn-sm"
-              onClick={() => onOpenReport(lastExportedReport.saved_path!)}
+              onClick={() => onOpenReport(lastExportedReport.saved_path!, "open")}
             >
-              <FolderOpen size={13} /> Open Saved Report
+              <FolderOpen size={13} /> Open HTML
+            </button>
+          )}
+          {lastExportedJson?.saved_path && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => onOpenReport(lastExportedJson.saved_path!, "reveal")}
+              title={lastExportedJson.saved_path}
+            >
+              <FolderOpen size={13} /> Reveal JSON
             </button>
           )}
         </div>

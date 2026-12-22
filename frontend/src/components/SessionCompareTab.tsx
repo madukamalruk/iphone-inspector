@@ -2,6 +2,7 @@ import { useState } from "react";
 import { FolderSearch, GitCompare, ListPlus, Trash2 } from "lucide-react";
 import type { SessionComparisonEntry } from "../types";
 import { VerdictBadge } from "./Badge";
+import { InfoTip } from "./InfoTip";
 import { formatBatteryGap, formatBatteryPercent } from "./batteryEvidence";
 
 interface Props {
@@ -79,6 +80,10 @@ export function SessionCompareTab({
         <h2 className="panel-title">
           <GitCompare size={17} aria-hidden="true" />
           {mode === "usb" ? "USB shortlist" : "Demo shortlist"} ({candidates.length})
+          <InfoTip
+            label="Shortlist ranking info"
+            text="Ranks scanned phones separately per mode (USB vs Demo) by Verdict (BUY > NEGOTIATE > WALK_AWAY), Buyer Score, Region Tier, Panic count, BMS Battery %, and Cycles."
+          />
         </h2>
         <div className="toolbar-controls">
           {mode === "demo" && onLoadDemoShortlist && (

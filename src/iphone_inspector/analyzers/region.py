@@ -130,6 +130,14 @@ _RAW_COLOR_BY_PRODUCT: dict[str, dict[str, str]] = {
         "3": "Blue Titanium",
         "4": "Natural Titanium",
     },
+    "iPhone14,5": {
+        "1": "Midnight",
+        "2": "Starlight",
+        "3": "(PRODUCT)RED",
+        "4": "Blue",
+        "5": "Pink",
+        "6": "Green",
+    },
 }
 
 _GENERIC_COLOR_CODES: dict[str, str] = {

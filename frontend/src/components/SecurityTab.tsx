@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ShieldAlert, Upload } from "lucide-react";
 import type { ConfigurationProfile, SecurityAssessment } from "../types";
 import { SeverityBadge } from "./Badge";
+import { InfoTip } from "./InfoTip";
 
 interface Props {
   security: SecurityAssessment;
@@ -24,17 +25,27 @@ export function SecurityTab({ security, profiles, onRunWithStix2 }: Props) {
 
   return (
     <>
-      <div className="panel">
+      <div className="panel priority-card">
         <div className="panel-header">
           <h2 className="panel-title">
             <ShieldAlert size={16} /> M4 Security, MDM &amp; Configuration Profiles
+            <InfoTip
+              label="M4 Security info"
+              text="Detects corporate MDM remote management locks (IsSupervised / MDM payload), untrusted SSL root CAs, and forced VPN/DNS bypass profiles."
+            />
           </h2>
           <SeverityBadge severity={security.overall_severity} />
         </div>
 
         <div className="stats-grid">
           <div className="stat-tile">
-            <div className="stat-tile-head">Supervised</div>
+            <div className="stat-tile-head">
+              Supervised{" "}
+              <InfoTip
+                label="IsSupervised info"
+                text="If YES, a company or reseller controls this iPhone via MDM and can remotely lock or wipe it after reset. Immediate WALK AWAY."
+              />
+            </div>
             <div className="stat-value">
               {security.is_supervised ? "YES (HARD STOP)" : "No"}
             </div>

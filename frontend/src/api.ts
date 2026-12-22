@@ -1,10 +1,12 @@
 import type {
   BuyerScoreResult,
+  ChargeTestSummary,
   ChecklistStatus,
   CreditsResponse,
   HealthResponse,
   ImportResponse,
   ReportExportResponse,
+  ReportJsonExportResponse,
   ScanResponse,
   ScenariosResponse,
   SessionComparisonEntry,
@@ -121,10 +123,22 @@ export function updateChecklist(
 export function exportReport(
   notes: string,
   save_to_disk = true,
+  charge_test: ChargeTestSummary | null = null,
 ): Promise<ReportExportResponse> {
   return apiFetch<ReportExportResponse>("/api/report/export", {
     method: "POST",
-    body: JSON.stringify({ notes, save_to_disk }),
+    body: JSON.stringify({ notes, save_to_disk, charge_test }),
+  });
+}
+
+export function exportJsonReport(
+  notes: string,
+  save_to_disk = true,
+  charge_test: ChargeTestSummary | null = null,
+): Promise<ReportJsonExportResponse> {
+  return apiFetch<ReportJsonExportResponse>("/api/report/export-json", {
+    method: "POST",
+    body: JSON.stringify({ notes, save_to_disk, charge_test }),
   });
 }
 

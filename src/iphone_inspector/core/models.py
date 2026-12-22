@@ -91,6 +91,17 @@ class DeviceIdentity(BaseModel):
     sim_status: str = ""
     carrier_lock_hint: str = ""
     first_use_date: date | None = None
+    hardware_model: str = ""
+    hardware_platform: str = ""
+    cpu_architecture: str = ""
+    baseband_version: str = ""
+    firmware_version: str = ""
+    time_zone: str = ""
+    carrier_name: str = ""
+    password_protected: bool | None = None
+    brick_state: bool | None = None
+    total_data_capacity_bytes: int | None = None
+    total_data_available_bytes: int | None = None
 
 
 class RawBatteryTelemetry(BaseModel):
@@ -117,6 +128,25 @@ class RawBatteryTelemetry(BaseModel):
     lifetime_min_voltage_mv: int | None = None
     adapter_watts: float | None = None
     gas_gauge_firmware: str = ""
+    lifetime_avg_temp_c: float | None = None
+    lifetime_max_charge_current_ma: int | None = None
+    lifetime_max_discharge_current_ma: int | None = None
+    lifetime_max_fcc_mah: int | None = None
+    lifetime_min_fcc_mah: int | None = None
+    lifetime_max_qmax_mah: int | None = None
+    lifetime_min_qmax_mah: int | None = None
+    weighted_ra: int | None = None
+    battery_health_metric: int | None = None
+    daily_max_soc: int | None = None
+    daily_min_soc: int | None = None
+    gauge_reset_count: int | None = None
+    charger_description: str = ""
+    charger_voltage_mv: int | None = None
+    charger_current_ma: int | None = None
+    is_wireless_charging: bool | None = None
+    slow_charging_reason: int | None = None
+    not_charging_reason: int | None = None
+    time_charging_thermally_limited_s: int | None = None
     raw_source: dict[str, Any] = Field(default_factory=dict)
     captured_at: datetime
 
@@ -210,3 +240,27 @@ class DeviceSnapshot(BaseModel):
     analytics_logs: list[RawCrashLog] = Field(default_factory=list)
     profiles: list[ConfigurationProfile] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+
+
+class ChargeTestSummary(BaseModel):
+    """Structured summary of the persistent live USB Timed Charge Test."""
+
+    status: str = "Not started"
+    elapsed_sec: int = 0
+    sample_count: int = 0
+    start_soc_pct: int | None = None
+    current_soc_pct: int | None = None
+    edge_start_soc_pct: int | None = None
+    edge_end_soc_pct: int | None = None
+    edge_delta_soc_pct: int | None = None
+    accumulated_mah: float = 0.0
+    accumulated_wh: float = 0.0
+    edge_accumulated_mah: float = 0.0
+    raw_current_delta_mah: int | None = None
+    projected_pack_mah: float | None = None
+    projected_health_pct: float | None = None
+    confidence: Literal["none", "low", "medium", "high"] = "none"
+    cv_taper_warning: bool = False
+    avg_power_w: float | None = None
+    peak_temp_c: float | None = None
+    interpretation: str = ""

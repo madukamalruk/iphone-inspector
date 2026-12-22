@@ -464,3 +464,50 @@ def test_lifetime_data_disconnect_operating_hours_and_analytics_fallback() -> No
         f.code == "BATTERY_DESIGN_CAPACITY_MISMATCH" and f.severity == Severity.CAUTION
         for f in mismatch_res.findings
     )
+
+
+def test_real_iphone13_lifetime_temp_glitch_and_rich_registers() -> None:
+    raw = {
+        "DesignCapacity": 3208,
+        "NominalChargeCapacity": 3133,
+        "AppleRawMaxCapacity": 3136,
+        "AppleRawCurrentCapacity": 2602,
+        "CurrentCapacity": 83,
+        "CycleCount": 302,
+        "Temperature": 3600,
+        "Voltage": 4360,
+        "InstantAmperage": 1233,
+        "AdapterDetails": {"Watts": 15, "Description": "pd charger", "IsWireless": False},
+        "ChargerData": {"ChargingCurrent": 1258, "ChargingVoltage": 4396, "SlowChargingReason": 0},
+        "BatteryData": {
+            "WeightedRa": [166],
+            "BatteryHealthMetric": 184,
+            "DailyMaxSoc": 77,
+            "DailyMinSoc": 69,
+            "GaugeResetCounter": 0,
+            "LifetimeData": {
+                "AverageTemperature": 28,
+                "MinimumTemperature": 28,
+                "MaximumTemperature": 930,  # uncalibrated register spike (93.0 C) -> discarded
+                "TotalOperatingTime": 30463,
+                "MaximumFCC": 3417,
+                "MinimumFCC": 2262,
+                "MaximumChargeCurrent": 4141,
+                "MaximumDischargeCurrent": -5337,
+            },
+        },
+    }
+    telemetry = normalize_battery_payload(raw)
+    assert telemetry.lifetime_min_temp_c == pytest.approx(28.0)
+    assert telemetry.lifetime_max_temp_c is None
+    assert telemetry.lifetime_avg_temp_c == pytest.approx(28.0)
+    assert telemetry.total_operating_hours == pytest.approx(30463.0)
+    assert telemetry.weighted_ra == 166
+    assert telemetry.charger_description == "pd charger"
+    assert telemetry.is_wireless_charging is False
+    assert telemetry.lifetime_max_fcc_mah == 3417
+
+    assessment = analyze_battery(telemetry, product_type="iPhone14,5")
+    assert assessment.effective_real_health_pct == pytest.approx(97.7, abs=0.1)
+    assert assessment.weighted_ra == 166
+    assert assessment.charger_description == "pd charger"

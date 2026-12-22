@@ -161,6 +161,16 @@
 
 ---
 
+### Slice 14 — v1.5 Real-Hardware Telemetry Fixes, Persistent Edge-to-Edge Charge Test, Hover InfoTips & AI Audit Export (`~45 min`)
+- **Goal:** Fix real iPhone 13 telemetry bugs discovered over live USB (`LifetimeData` glitch spike inversion, iOS hardware/storage/baseband/charger extraction, iPhone 13 color map), lift Charge Test state to persist across tab switches with edge-to-edge SoC integration + accuracy guidance, add accessible `ⓘ` InfoTips + priority highlighting, and export complete AI-ready JSON (`POST /api/report/export-json`) + HTML reports.
+- **Tasks:**
+  - [x] Extend `models.py`, `battery.py`, `usb_provider.py`, and `region.py` with `_decode_lifetime_temperature_c` glitch filtering, rich `BatteryData`/`ChargerData`/`WeightedRa` registers, `com.apple.disk_usage` free/capacity data, hardware/baseband/carrier fields, `ChargeTestSummary`, and iPhone 13 color names.
+  - [x] Add `apple_raw_current_capacity_mah` SSE streaming, `POST /api/report/export-json`, Charge Test embedding in `report.html.j2`, and `.json`/`.html` path-confined opening (`routes.py`, `html_report.py`).
+  - [x] Lift `useChargeTest` hook into `App.tsx` with persistent sidebar live pill + edge-to-edge SoC projection, add `<InfoTip>` tooltips + `priority-card` styling across all modules, and add "Export AI Audit JSON" buttons.
+  - [x] Verify `ruff`, `pyright`, `pytest` (`106` passed), `tsc --noEmit`, `vite build`, live connected iPhone 13 USB end-to-end audit (`D17AP`, `97.7%` capacity, `WeightedRa=166`, `life_max_t=null`), live Browser QA (Charge Test persistence + InfoTip positioning), rebuilt `.exe`, and local commit on `main`.
+
+---
+
 ## Candidate Project Skills (Earned Only)
 *Create `.agents/skills/<name>/SKILL.md` only after the pattern repeats twice:*
 - `add-panic-signature` — Adding/verifying new `.ips` panic fixtures and signature rules.

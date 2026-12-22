@@ -192,7 +192,9 @@
         <div class="kv"><span class="kv-label">IMEI / IMEI2</span><span class="mono">{{ bundle.snapshot.identity.imei or "N/A" }} / {{ bundle.snapshot.identity.imei2 or "N/A" }}</span></div>
         <div class="kv"><span class="kv-label">Model / Region</span><span class="mono">{{ bundle.snapshot.identity.model_number or "N/A" }} ({{ bundle.region.region_code or "N/A" }} · {{ bundle.region.region_tier }}) · {{ bundle.region.model_prefix_label or "Unknown" }}</span></div>
         <div class="kv"><span class="kv-label">Regulatory A-Number / Color</span><span class="mono">{{ bundle.region.a_number or "N/A" }} ({{ bundle.region.a_number_source | upper }}) — {{ bundle.region.device_color_name or "Unknown" }}</span></div>
-        <div class="kv"><span class="kv-label">Storage Tier</span><span class="mono">{{ bundle.region.storage_tier_gb ~ " GB" if bundle.region.storage_tier_gb else "N/A" }}</span></div>
+        <div class="kv"><span class="kv-label">Storage Tier</span><span class="mono">{{ bundle.region.storage_tier_gb ~ " GB" if bundle.region.storage_tier_gb else "N/A" }}{% if bundle.snapshot.identity.total_data_available_bytes %} ({{ (bundle.snapshot.identity.total_data_available_bytes / 1000000000) | round(1) }} GB free){% endif %}</span></div>
+        <div class="kv"><span class="kv-label">Hardware / Baseband</span><span class="mono">{{ bundle.snapshot.identity.hardware_model or "N/A" }} ({{ bundle.snapshot.identity.cpu_architecture or "N/A" }}) · BB {{ bundle.snapshot.identity.baseband_version or "N/A" }}</span></div>
+        <div class="kv"><span class="kv-label">Carrier / Time Zone</span><span class="mono">{{ bundle.snapshot.identity.carrier_name or "N/A" }} · {{ bundle.snapshot.identity.time_zone or "N/A" }}</span></div>
         <div class="kv"><span class="kv-label">iOS / Build</span><span class="mono">{{ bundle.snapshot.identity.product_version or "N/A" }} ({{ bundle.snapshot.identity.build_version or "N/A" }})</span></div>
         <div class="kv"><span class="kv-label">Supervised (MDM)</span><span>{{ "YES (HARD STOP)" if bundle.region.is_supervised else "No" }}</span></div>
         <div class="kv"><span class="kv-label">Carrier Lock Hint</span><span>{{ bundle.snapshot.identity.carrier_lock_hint or "N/A" }}</span></div>
@@ -226,7 +228,8 @@
         <div class="kv"><span class="kv-label">Cycle Count</span><span class="mono">{{ bundle.battery.cycle_count if bundle.battery.cycle_count is not none else "N/A" }}</span></div>
         <div class="kv"><span class="kv-label">Voltage / Current / Temp</span><span class="mono">{{ bundle.battery.voltage_mv or "N/A" }} mV / {{ bundle.battery.instant_amperage_ma if bundle.battery.instant_amperage_ma is not none else "N/A" }} mA / {{ bundle.battery.temperature_c if bundle.battery.temperature_c is not none else "N/A" }} °C</span></div>
         <div class="kv"><span class="kv-label">Cell Disconnects / Operating Time</span><span class="mono">{{ bundle.battery.cell_disconnect_count if bundle.battery.cell_disconnect_count is not none else "N/A" }} / {{ (bundle.battery.total_operating_hours | int) ~ " h" if bundle.battery.total_operating_hours is not none else "N/A" }}</span></div>
-        <div class="kv"><span class="kv-label">Lifetime Temp / Charger</span><span class="mono">{{ bundle.battery.lifetime_min_temp_c if bundle.battery.lifetime_min_temp_c is not none else "N/A" }}–{{ bundle.battery.lifetime_max_temp_c if bundle.battery.lifetime_max_temp_c is not none else "N/A" }} °C / {{ bundle.battery.adapter_watts ~ " W" if bundle.battery.adapter_watts is not none else "N/A" }}</span></div>
+        <div class="kv"><span class="kv-label">Lifetime Temp / Charger</span><span class="mono">{{ bundle.battery.lifetime_min_temp_c if bundle.battery.lifetime_min_temp_c is not none else "N/A" }}–{{ bundle.battery.lifetime_max_temp_c if bundle.battery.lifetime_max_temp_c is not none else "N/A" }} °C / {{ bundle.battery.adapter_watts ~ " W" if bundle.battery.adapter_watts is not none else "N/A" }} {{ bundle.battery.charger_description }}</span></div>
+        <div class="kv"><span class="kv-label">Internal Resistance (WeightedRa) / Resets</span><span class="mono">{{ bundle.battery.weighted_ra if bundle.battery.weighted_ra is not none else "N/A" }} / {{ bundle.battery.gauge_reset_count if bundle.battery.gauge_reset_count is not none else "N/A" }}</span></div>
       </div>
       {% if bundle.analytics_battery and bundle.analytics_battery.history %}
       <table>
@@ -248,6 +251,12 @@
       <div class="kv" style="margin-top: 8px;">
         <span class="kv-label">USB-C Wh Check ({{ bundle.wh_check.start_soc_pct | int }}%→{{ bundle.wh_check.end_soc_pct | int }}%)</span>
         <span class="mono">Expected {{ bundle.wh_check.expected_min_wh }}–{{ bundle.wh_check.expected_max_wh }} Wh | Measured: {{ bundle.wh_check.measured_wh if bundle.wh_check.measured_wh is not none else "N/A" }} Wh (Est. {{ bundle.wh_check.estimated_health_mid_pct if bundle.wh_check.estimated_health_mid_pct is not none else "N/A" }}%)</span>
+      </div>
+      {% endif %}
+      {% if bundle.charge_test and bundle.charge_test.sample_count > 0 %}
+      <div class="kv" style="margin-top: 8px;">
+        <span class="kv-label">Timed USB Charge Test ({{ bundle.charge_test.status }} · {{ bundle.charge_test.elapsed_sec }}s · Confidence: {{ bundle.charge_test.confidence | upper }})</span>
+        <span class="mono">SoC {{ bundle.charge_test.start_soc_pct }}%→{{ bundle.charge_test.current_soc_pct }}% | Edge ΔSoC {{ bundle.charge_test.edge_delta_soc_pct if bundle.charge_test.edge_delta_soc_pct is not none else 0 }}% | Intake {{ bundle.charge_test.accumulated_mah | round(1) }} mAh / {{ bundle.charge_test.accumulated_wh | round(3) }} Wh | Proj: {{ bundle.charge_test.projected_health_pct ~ "%" if bundle.charge_test.projected_health_pct is not none else "Needs >=3% edge span" }}</span>
       </div>
       {% endif %}
       <table>

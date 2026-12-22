@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ClipboardCheck, Download, ExternalLink, FolderOpen, Upload } from "lucide-react";
+import { ClipboardCheck, Download, ExternalLink, FileJson, FolderOpen, Upload } from "lucide-react";
 import { importArtifact, openSavedReport, updateChecklist } from "../api";
 import type {
   BuyerScoreResult,
@@ -22,8 +22,11 @@ interface Props {
     updatedScore: BuyerScoreResult | null,
   ) => void;
   onExportReport: () => void;
+  onExportJson: () => void;
   exporting: boolean;
+  exportingJson: boolean;
   lastExportedReport: { filename: string; saved_path: string | null } | null;
+  lastExportedJson: { filename: string; saved_path: string | null } | null;
   onNotify: (message: string) => void;
 }
 
@@ -38,8 +41,11 @@ export function ChecklistImportTab({
   onScoreUpdate,
   onImportAdded,
   onExportReport,
+  onExportJson,
   exporting,
+  exportingJson,
   lastExportedReport,
+  lastExportedJson,
   onNotify,
 }: Props) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -68,13 +74,13 @@ export function ChecklistImportTab({
     }
   };
 
-  const handleOpenSaved = async (action: "open" | "reveal") => {
-    if (!lastExportedReport?.saved_path) {
+  const handleOpenSaved = async (savedPath: string | null | undefined, action: "open" | "reveal") => {
+    if (!savedPath) {
       return;
     }
     try {
-      await openSavedReport(lastExportedReport.saved_path, action);
-      onNotify(action === "open" ? "Opened saved report" : "Revealed report in Explorer");
+      await openSavedReport(savedPath, action);
+      onNotify(action === "open" ? "Opened saved report" : "Revealed file in Explorer");
     } catch (err: unknown) {
       setImportError(
         err instanceof Error ? err.message : "Unable to open saved report",
@@ -269,32 +275,61 @@ export function ChecklistImportTab({
               <Download size={14} />{" "}
               {exporting ? "Saving Report..." : "Export Standalone HTML / Print-PDF"}
             </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={onExportJson}
+              disabled={exportingJson}
+              title="Export complete JSON audit bundle (identity, M1-M4, telemetry, charge test, shortlist) for AI agent verification"
+            >
+              <FileJson size={14} />{" "}
+              {exportingJson ? "Saving JSON..." : "Export AI Audit JSON"}
+            </button>
             {lastExportedReport?.saved_path && (
               <>
                 <button
                   type="button"
                   className="btn btn-sm"
-                  onClick={() => void handleOpenSaved("open")}
+                  onClick={() => void handleOpenSaved(lastExportedReport.saved_path, "open")}
                 >
-                  <ExternalLink size={14} /> Open Report
+                  <ExternalLink size={14} /> Open HTML
                 </button>
                 <button
                   type="button"
                   className="btn btn-sm"
-                  onClick={() => void handleOpenSaved("reveal")}
+                  onClick={() => void handleOpenSaved(lastExportedReport.saved_path, "reveal")}
                 >
-                  <FolderOpen size={14} /> Reveal in Explorer
+                  <FolderOpen size={14} /> Reveal HTML
                 </button>
               </>
+            )}
+            {lastExportedJson?.saved_path && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => void handleOpenSaved(lastExportedJson.saved_path, "reveal")}
+              >
+                <FolderOpen size={14} /> Reveal JSON
+              </button>
             )}
           </div>
         </div>
 
-        {lastExportedReport?.saved_path && (
+        {(lastExportedReport?.saved_path || lastExportedJson?.saved_path) && (
           <div className="banner banner-info" style={{ marginBottom: 12 }}>
             <div>
-              <strong>Saved Report:</strong>{" "}
-              <span className="mono">{lastExportedReport.saved_path}</span>
+              {lastExportedReport?.saved_path && (
+                <div>
+                  <strong>Saved HTML:</strong>{" "}
+                  <span className="mono">{lastExportedReport.saved_path}</span>
+                </div>
+              )}
+              {lastExportedJson?.saved_path && (
+                <div>
+                  <strong>Saved AI JSON:</strong>{" "}
+                  <span className="mono">{lastExportedJson.saved_path}</span>
+                </div>
+              )}
             </div>
           </div>
         )}

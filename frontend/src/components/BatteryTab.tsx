@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Activity, BatteryCharging, Calculator, ChevronDown, RefreshCw } from "lucide-react";
 import { runWhCheck } from "../api";
+import type { useChargeTest } from "../hooks/useChargeTest";
 import type {
   AnalyticsBatteryAssessment,
   BatteryAssessment,
@@ -11,12 +12,11 @@ import type {
 } from "../types";
 import { SeverityBadge } from "./Badge";
 import { batteryClaimLabel, formatBatteryGap, formatBatteryPercent } from "./batteryEvidence";
+import { InfoTip } from "./InfoTip";
 import { LiveTelemetryChart } from "./LiveTelemetryChart";
 
 interface Props {
   mode: "usb" | "demo";
-  scenarioId: string;
-  udid?: string;
   productType: string;
   battery: BatteryAssessment | null;
   rawBattery: RawBatteryTelemetry | null;
@@ -28,18 +28,12 @@ interface Props {
   presets: Record<string, BatteryPreset>;
   whCheck: WhCheckResult | null;
   onWhCheckResult: (res: WhCheckResult, updatedScore: BuyerScoreResult | null) => void;
-}
-
-const DEVICE_CUSTOM_PRESET = "__device__";
-
-interface BatteryViewProps extends Props {
   liveAvailable?: boolean;
+  chargeTelemetry: ReturnType<typeof useChargeTest>;
 }
 
 export function BatteryTab({
   mode,
-  scenarioId,
-  udid,
   productType,
   battery,
   rawBattery,
@@ -52,7 +46,9 @@ export function BatteryTab({
   whCheck,
   onWhCheckResult,
   liveAvailable = true,
-}: BatteryViewProps) {
+  chargeTelemetry,
+}: Props) {
+  const DEVICE_CUSTOM_PRESET = "__device__";
   const deviceDesignMah = battery?.design_capacity_mah ?? rawBattery?.design_capacity_mah ?? null;
   const resolveInitialPreset = (): string => {
     if (presets[productType]) {
@@ -145,6 +141,10 @@ export function BatteryTab({
   const lifeMaxV = battery?.lifetime_max_voltage_mv ?? rawBattery?.lifetime_max_voltage_mv ?? null;
   const adapterW = battery?.adapter_watts ?? rawBattery?.adapter_watts ?? null;
   const gasGauge = battery?.gas_gauge_firmware ?? rawBattery?.gas_gauge_firmware ?? "";
+  const weightedRa = battery?.weighted_ra ?? rawBattery?.weighted_ra ?? null;
+  const lifeAvgT = battery?.lifetime_avg_temp_c ?? rawBattery?.lifetime_avg_temp_c ?? null;
+  const chargerDesc = battery?.charger_description || rawBattery?.charger_description || "";
+  const gaugeResets = battery?.gauge_reset_count ?? rawBattery?.gauge_reset_count ?? null;
   const logCount = analyticsBattery?.log_count ?? 0;
   const latestAnalytics = analyticsBattery?.latest;
   const batteryWarnings = battery?.findings.filter(
@@ -153,36 +153,64 @@ export function BatteryTab({
 
   return (
     <>
-      <section className="panel battery-brief">
+      <section className="panel battery-brief priority-card">
         <div className="panel-header">
           <h2 className="panel-title">
             <BatteryCharging size={16} aria-hidden="true" /> M2 Battery Evidence
+            <InfoTip
+              label="M2 Battery Evidence info"
+              text="Primary anti-scam battery check: compares raw AppleSmartBattery NominalChargeCapacity against what iOS Settings or Analytics claims. A >= 10 percentage-point gap flags a boosted BMS."
+            />
           </h2>
           {battery && <SeverityBadge severity={battery.overall_severity} />}
         </div>
 
         <dl className="battery-evidence-grid">
           <div>
-            <dt>BMS health estimate</dt>
+            <dt>
+              BMS health estimate
+              <InfoTip
+                label="BMS health estimate info"
+                text="True hardware health computed directly from NominalChargeCapacity / DesignCapacity (minimum of Nominal and RawMax ratios). Harder to fake than iOS Settings %."
+              />
+            </dt>
             <dd className="readout mono tabular">{formatBatteryPercent(battery?.effective_real_health_pct)}</dd>
             <dd className="supporting">{battery?.cycle_count == null ? "Cycles unknown" : `${battery.cycle_count} cycles`}</dd>
           </div>
           <div>
-            <dt>{batteryClaimLabel(battery)}</dt>
+            <dt>
+              {batteryClaimLabel(battery)}
+              <InfoTip
+                label="Claimed capacity info"
+                text="Check Settings -> Battery -> Battery Health & Charging on the phone and type Maximum Capacity % below to detect boosted numbers."
+              />
+            </dt>
             <dd className="readout mono tabular">{formatBatteryPercent(battery?.settings_health_pct)}</dd>
             <dd className="supporting">
               {battery?.settings_health_source === "analytics" ? "From the latest available log" : "Maximum Capacity entered in this app"}
             </dd>
           </div>
           <div>
-            <dt>Claim minus BMS</dt>
+            <dt>
+              Claim minus BMS
+              <InfoTip
+                label="Settings gap info"
+                text="Gap >= +5 pp requires verification; >= +10 pp indicates BMS reprogramming / battery boost. Cell disconnects >= 1 means the battery connector was unplugged."
+              />
+            </dt>
             <dd className="readout mono tabular">{formatBatteryGap(battery?.settings_gap_pct)}</dd>
             <dd className="supporting">
               {disconnectCount == null ? "Disconnects unknown" : `${disconnectCount} disconnects`}
             </dd>
           </div>
           <div>
-            <dt><a className="text-action" href="#battery-analytics">Analytics history</a></dt>
+            <dt>
+              <a className="text-action" href="#battery-analytics">Analytics history</a>
+              <InfoTip
+                label="Analytics history info"
+                text="If Share iPhone Analytics is off or freshly reset, Apple writes 0 daily Analytics-*.ips logs. Check Privacy & Security -> Analytics -> Analytics Data."
+              />
+            </dt>
             <dd className="readout mono tabular">{logCount ? `${logCount} ${logCount === 1 ? "log" : "logs"}` : "No logs"}</dd>
             <dd className="supporting">
               {latestAnalytics
@@ -256,9 +284,17 @@ export function BatteryTab({
       {liveAvailable ? (
         <LiveTelemetryChart
           mode={mode}
-          scenarioId={scenarioId}
-          udid={udid}
-          designCapacityMah={deviceDesignMah}
+          streaming={chargeTelemetry.streaming}
+          samples={chargeTelemetry.samples}
+          latest={chargeTelemetry.latest}
+          streamError={chargeTelemetry.streamError}
+          chargeTest={chargeTelemetry.chargeTest}
+          summary={chargeTelemetry.summary}
+          onStartChargeTest={chargeTelemetry.startChargeTest}
+          onStopChargeTest={chargeTelemetry.stopChargeTest}
+          onResetChargeTest={chargeTelemetry.resetChargeTest}
+          onRetryStream={chargeTelemetry.retryStream}
+          onToggleStreaming={chargeTelemetry.toggleStreaming}
         />
       ) : (
         <section className="panel">
@@ -341,11 +377,14 @@ export function BatteryTab({
                   </span>
                 </div>
                 <div className="kv-row">
-                  <span className="kv-label">Lifetime Temp Range</span>
+                  <span className="kv-label">Lifetime Temp (Min–Max / Avg)</span>
                   <span className="kv-value tabular mono">
                     {lifeMinT != null && lifeMaxT != null
                       ? `${lifeMinT.toFixed(1)} to ${lifeMaxT.toFixed(1)} °C`
-                      : "N/A"}
+                      : lifeMinT != null
+                        ? `Min ${lifeMinT.toFixed(1)} °C`
+                        : "N/A"}
+                    {lifeAvgT != null ? ` (Avg ${lifeAvgT.toFixed(1)} °C)` : ""}
                   </span>
                 </div>
                 <div className="kv-row">
@@ -357,9 +396,22 @@ export function BatteryTab({
                   </span>
                 </div>
                 <div className="kv-row">
-                  <span className="kv-label">Charger Watts &amp; Gauge FW</span>
+                  <span className="kv-label">Charger &amp; Gauge FW</span>
                   <span className="kv-value mono">
-                    {adapterW != null ? `${adapterW} W` : "—"} · {gasGauge || "N/A"}
+                    {adapterW != null ? `${adapterW} W` : "—"} {chargerDesc ? `(${chargerDesc})` : ""} · {gasGauge || "N/A"}
+                  </span>
+                </div>
+                <div className="kv-row">
+                  <span className="kv-label">
+                    Internal Resistance (WeightedRa) / Resets
+                    <InfoTip
+                      label="WeightedRa info"
+                      text="AppleSmartBattery cell impedance indicator. Healthy Li-ion cells typically read ~120-250; >= 400 warns of high aging or sudden shutdown risk."
+                    />
+                  </span>
+                  <span className="kv-value tabular mono">
+                    {weightedRa != null ? weightedRa : "N/A"} /{" "}
+                    {gaugeResets != null ? gaugeResets : "N/A"}
                   </span>
                 </div>
               </div>
